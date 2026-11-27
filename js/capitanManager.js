@@ -1279,8 +1279,48 @@
     }
   }
 
-  // 6.1. Modal de Historial ("Territorios trabajados") — Rediseño Minimalista con Buscador
-  // 6.1. Modal de Historial ("Territorios trabajados") — Pantalla Fija con Buscador y Filtro Multimes
+  // 6.1. Modal de Historial ("Territorios trabajados") — Pantalla Fija con Buscador, Año, Mes, Territorio y Visita S.C.
+  function esReporteVisitaSC(rep) {
+    if (!rep) return false;
+    const v = rep.visitaSC;
+    if (v === true || v === 1) return true;
+    const s = String(v || "").trim().toUpperCase();
+    return s === "TRUE" || s === "SÍ" || s === "SI" || s === "1";
+  }
+
+  function obtenerAnioServicioDeFecha(fechaStr) {
+    const p = parsearFechaReporte(fechaStr);
+    if (!p.fechaISO || !p.anio || !p.mes) return obtenerAnioServicioPorDefecto();
+    if (p.fechaISO <= "2026-08-31") return "2025";
+    const y = parseInt(p.anio, 10);
+    const m = parseInt(p.mes, 10);
+    return String(m >= 9 ? y : (y - 1));
+  }
+
+  function obtenerPeriodosVisitaSC(reportes) {
+    const mapa = new Map();
+    (reportes || []).forEach(r => {
+      if (!esReporteVisitaSC(r) || !r.fecha) return;
+      const p = parsearFechaReporte(r.fecha);
+      if (!p.anio || !p.mes) return;
+      const key = `${p.anio}-${p.mes}`;
+      if (!mapa.has(key)) {
+        const mObj = NOMBRES_MESES.find(m => m.num === p.mes);
+        const mesAbrev = mObj ? mObj.abrev : p.mes;
+        mapa.set(key, {
+          key,
+          anio: p.anio,
+          mes: p.mes,
+          anioSrv: obtenerAnioServicioDeFecha(p.fechaISO),
+          label: `Visita ${mesAbrev} ${p.anio}`,
+          count: 0
+        });
+      }
+      mapa.get(key).count++;
+    });
+    return Array.from(mapa.values()).sort((a, b) => b.key.localeCompare(a.key));
+  }
+
   window.abrirModalHistorialRegistros = function () {
     window.reproducirSonidoClick("tap");
     const todosReportes = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
@@ -1308,6 +1348,19 @@
       }
     }
 
+    function construirOpcionesVisitaHtml(listaReps) {
+      const periodos = obtenerPeriodosVisitaSC(listaReps);
+      const dinamicas = periodos.map(pv =>
+        `<option value="periodo:${pv.key}" data-anio-srv="${pv.anioSrv}" data-mes="${pv.mes}">${pv.label} (${pv.count})</option>`
+      ).join("");
+      return `
+        <option value="">Visita</option>
+        <option value="si">Con visita S.C.</option>
+        ${dinamicas}
+        <option value="no">Sin visita S.C.</option>
+      `;
+    }
+
     const modal = document.createElement("div");
     modal.className = "terrosa-modal-overlay";
     modal.innerHTML = `
@@ -1330,8 +1383,8 @@
           <button type="button" id="btnLimpiarBuscadorHistorial" style="display:none; position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94a3b8; font-size:14px; font-weight:700; cursor:pointer; padding:4px;">✕</button>
         </div>
 
-        <!-- Tres Filtros: Año de Servicio, Selector de Mes y Selector Rápido de Territorio -->
-        <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin-bottom:8px; flex-shrink:0;">
+        <!-- Cuatro Filtros: Año de Servicio, Mes, Territorio y Visita S.C. -->
+        <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px; margin-bottom:8px; flex-shrink:0;">
           <select id="filtroHistorialAnio" class="filtro-historial-control" title="Año">
             ${obtenerListaAniosServicio().map(y => `<option value="${y}" ${String(filtroAnioSel) === String(y) ? "selected" : ""}>${y}</option>`).join("")}
             <option value="todos" ${filtroAnioSel === "todos" ? "selected" : ""}>Todos</option>
@@ -1345,6 +1398,10 @@
           <select id="filtroHistorialTerritorio" class="filtro-historial-control" title="Territorio">
             <option value="">Todos</option>
             ${obtenerOpcionesTerritoriosDisponibles().map(op => `<option value="${op.val}">${op.val === 'negocios' ? 'Negocios' : op.val}</option>`).join("")}
+          </select>
+
+          <select id="filtroHistorialVisita" class="filtro-historial-control" title="Visita S.C.">
+            ${construirOpcionesVisitaHtml(todosReportes)}
           </select>
         </div>
 
@@ -1370,6 +1427,27 @@
       if (e.target === modal) cerrar();
     };
 
+    const selectAnio = modal.querySelector("#filtroHistorialAnio");
+    const selectTerritorio = modal.querySelector("#filtroHistorialTerritorio");
+    const selectVisita = modal.querySelector("#filtroHistorialVisita");
+    const btnMesesFiltro = modal.querySelector("#btnHistorialMesesFiltro");
+    const txtMesLabel = modal.querySelector("#txtHistorialMesLabel");
+    const inputBuscador = modal.querySelector("#buscadorHistorial");
+    const btnLimpiarBusq = modal.querySelector("#btnLimpiarBuscadorHistorial");
+    const lblContador = modal.querySelector("#lblContadorHistorial");
+    const cont = modal.querySelector("#listaItemsHistorial");
+
+    function refrescarOpcionesVisita() {
+      if (!selectVisita) return;
+      const valPrevio = selectVisita.value;
+      const repsActuales = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
+        .filter(r => perteneceAVersionActiva(r));
+      selectVisita.innerHTML = construirOpcionesVisitaHtml(repsActuales);
+      if (Array.from(selectVisita.options).some(o => o.value === valPrevio)) {
+        selectVisita.value = valPrevio;
+      }
+    }
+
     const btnSync = modal.querySelector("#btnSyncHistorialModal");
     if (btnSync) {
       btnSync.onclick = () => {
@@ -1377,6 +1455,7 @@
         btnSync.classList.add("sync-spinning");
         window.sincronizarConNube(true).then(() => {
           btnSync.classList.remove("sync-spinning");
+          refrescarOpcionesVisita();
           renderizarListaFiltrada();
         });
       };
@@ -1393,21 +1472,13 @@
       };
     }
 
-    const selectAnio = modal.querySelector("#filtroHistorialAnio");
-    const selectTerritorio = modal.querySelector("#filtroHistorialTerritorio");
-    const btnMesesFiltro = modal.querySelector("#btnHistorialMesesFiltro");
-    const txtMesLabel = modal.querySelector("#txtHistorialMesLabel");
-    const inputBuscador = modal.querySelector("#buscadorHistorial");
-    const btnLimpiarBusq = modal.querySelector("#btnLimpiarBuscadorHistorial");
-    const lblContador = modal.querySelector("#lblContadorHistorial");
-    const cont = modal.querySelector("#listaItemsHistorial");
-
     function renderizarListaFiltrada() {
       const reportes = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
         .filter(r => perteneceAVersionActiva(r));
 
       const query = (inputBuscador ? inputBuscador.value : "").trim().toLowerCase();
       const terrFiltro = (selectTerritorio ? selectTerritorio.value : "").trim().toLowerCase();
+      const visitaFiltro = (selectVisita ? selectVisita.value : "").trim();
       const filtrarMes = (mesesHistorialSel.size > 0 && mesesHistorialSel.size < 12);
 
       if (btnLimpiarBusq) {
@@ -1427,6 +1498,17 @@
         // Filtro por selector rápido de territorio
         const tNumRaw = String(r.territorioNumero || r.territorioId || "").replace(/^territorio/i, "").trim().toLowerCase();
         if (terrFiltro && tNumRaw !== terrFiltro) return false;
+
+        // Filtro de Visita del S.C.
+        if (visitaFiltro === "si" || visitaFiltro.startsWith("periodo:")) {
+          if (!esReporteVisitaSC(r)) return false;
+          if (visitaFiltro.startsWith("periodo:")) {
+            const targetYM = visitaFiltro.slice("periodo:".length);
+            if (`${p.anio}-${p.mes}` !== targetYM) return false;
+          }
+        } else if (visitaFiltro === "no") {
+          if (esReporteVisitaSC(r)) return false;
+        }
 
         // Filtro de Búsqueda de Texto
         if (query) {
@@ -1457,7 +1539,8 @@
       cont.innerHTML = "";
 
       if (lblContador) {
-        lblContador.textContent = `Mostrando ${listaOrdenada.length} de ${reportes.length} registros`;
+        const terrUnicos = new Set(listaOrdenada.map(r => String(r.territorioNumero || r.territorioId || "").trim()).filter(Boolean)).size;
+        lblContador.textContent = `Mostrando ${listaOrdenada.length} de ${reportes.length} registros${listaOrdenada.length > 0 ? ` (${terrUnicos} terr.)` : ""}`;
       }
 
       if (listaOrdenada.length === 0) {
@@ -1470,6 +1553,9 @@
         card.className = "card-historial-minimal";
 
         const statusDot = '<span title="Registrado en S-13" style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#22c55e; margin-left:5px;"></span>';
+        const badgeVisita = esReporteVisitaSC(rep)
+          ? '<span style="background:#fef3c7; color:#b45309; font-size:10px; font-weight:800; padding:1.5px 6px; border-radius:8px; border:1px solid #fde68a;">Visita S.C.</span>'
+          : '';
 
         const labelsCuadras = (rep.cuadrasLabels && rep.cuadrasLabels.length > 0)
           ? rep.cuadrasLabels.join(", ")
@@ -1484,6 +1570,7 @@
               <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                 <span style="font-weight:800; color:#1e293b; font-size:13.5px; line-height:1.25; word-break:break-word;">${escaparTextoSeguro(rep.capitan || 'Capitán')}</span>
                 ${statusDot}
+                ${badgeVisita}
               </div>
               <div style="font-size:11.5px; color:#64748b; margin-top:2px; line-height:1.25;">
                 ${formatearFechaCorta(rep.fecha)} • Cuadras: ${labelsCuadras || rep.cuadrasTotal || rep.totalCuadras || ""}
@@ -1516,6 +1603,7 @@
           window.reproducirSonidoClick("tap");
           const id = btn.dataset.id;
           abrirModalEditarRegistro(id, () => {
+            refrescarOpcionesVisita();
             renderizarListaFiltrada();
           });
         };
@@ -1527,6 +1615,7 @@
           const ejecutarEliminar = () => {
             if (typeof window.reproducirSonidoClick === "function") window.reproducirSonidoClick("delete");
             descartarReporte(id);
+            refrescarOpcionesVisita();
             renderizarListaFiltrada();
             mostrarToastDiscreto("Registro eliminado del historial");
           };
@@ -1570,9 +1659,33 @@
       });
     }
 
+    if (selectVisita) {
+      selectVisita.addEventListener("change", () => {
+        window.reproducirSonidoClick("tap");
+        const val = selectVisita.value;
+        if (val.startsWith("periodo:")) {
+          const opt = selectVisita.selectedOptions[0];
+          const anioSrv = opt && opt.dataset.anioSrv ? opt.dataset.anioSrv : "";
+          const mes = opt && opt.dataset.mes ? opt.dataset.mes : "";
+          if (anioSrv) {
+            filtroAnioSel = anioSrv;
+            if (selectAnio) selectAnio.value = anioSrv;
+          }
+          if (mes) {
+            mesesHistorialSel = new Set([mes]);
+            if (txtMesLabel) txtMesLabel.textContent = obtenerTextoBotonMesesHistorial();
+          }
+        }
+        renderizarListaFiltrada();
+      });
+    }
+
     selectAnio.addEventListener("change", () => {
       window.reproducirSonidoClick("tap");
       filtroAnioSel = selectAnio.value;
+      if (selectVisita && selectVisita.value.startsWith("periodo:")) {
+        selectVisita.value = "si";
+      }
       renderizarListaFiltrada();
     });
 
@@ -1718,6 +1831,9 @@
       abrirSelectorMesesHistorial(mesesHistorialSel, (nuevosMeses) => {
         mesesHistorialSel = nuevosMeses;
         txtMesLabel.textContent = obtenerTextoBotonMesesHistorial();
+        if (selectVisita && selectVisita.value.startsWith("periodo:")) {
+          selectVisita.value = "si";
+        }
         renderizarListaFiltrada();
       });
     };
@@ -1830,6 +1946,11 @@
             <label style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">Comentario</label>
             <input type="text" id="editComentario" value="${escaparTextoSeguro(rep.comentario || '')}" placeholder="Escribe aquí..." style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:13.5px; box-sizing:border-box; margin-top:3px; outline:none; font-family:inherit;"/>
           </div>
+
+          <label style="display:flex; align-items:center; gap:7px; font-size:12px; font-weight:700; color:#475569; cursor:pointer; user-select:none; padding:2px 0;">
+            <input type="checkbox" id="editVisitaSC" ${esReporteVisitaSC(rep) ? "checked" : ""} style="width:15px; height:15px; cursor:pointer; accent-color:#1a73e8;"/>
+            <span>Trabajado durante la Visita del S.C.</span>
+          </label>
         </div>
 
         <div style="display:flex; gap:8px; margin-top:14px; padding-top:4px;">
@@ -1929,9 +2050,11 @@
         rep.totalCuadrasTerritorio = cuadrasDisponibles.length || chksEdit.length;
       }
 
+      const editVisitaChk = modal.querySelector("#editVisitaSC");
       rep.capitan = nuevoCapitan;
       rep.fecha = nuevaFecha;
       rep.comentario = nuevoComentario;
+      rep.visitaSC = editVisitaChk ? Boolean(editVisitaChk.checked) : esReporteVisitaSC(rep);
       rep.estado = "APROBADO";
 
       localStorage.setItem("terrosa_reportes_pendientes", JSON.stringify(lista));
@@ -4609,6 +4732,583 @@ ${lineas.join("\n")}`;
     `;
   };
 
+  // Utilidades de renderizado Canvas 2D y exportación PDF/Imagen para Tarjeta S-12
+  function trazarRectRedondeado(ctx, x, y, w, h, r) {
+    const radio = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radio, y);
+    ctx.lineTo(x + w - radio, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radio);
+    ctx.lineTo(x + w, y + h - radio);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radio, y + h);
+    ctx.lineTo(x + radio, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radio);
+    ctx.lineTo(x, y + radio);
+    ctx.quadraticCurveTo(x, y, x + radio, y);
+    ctx.closePath();
+  }
+
+  function ajustarTextoACabeza(ctx, texto, maxWidth) {
+    const str = String(texto || "");
+    if (ctx.measureText(str).width <= maxWidth) return str;
+    let res = str;
+    while (res.length > 1 && ctx.measureText(res + "…").width > maxWidth) {
+      res = res.slice(0, -1);
+    }
+    return res + "…";
+  }
+
+  function generarCanvasTarjetaS12(estado) {
+    const dpr = 2;
+    const logicalW = 560;
+    const outerPad = 18;
+    const cardW = logicalW - outerPad * 2;
+    const innerPad = 18;
+    const innerW = cardW - innerPad * 2;
+    const cardX = outerPad;
+    const innerX = cardX + innerPad;
+
+    const filasDatos = estado.ciclosInvertidos || [];
+    const filasVacias = Math.max(3, 6 - filasDatos.length);
+    const totalFilas = filasDatos.length + filasVacias;
+
+    const croquisH = 216;
+    const qrRowH = 44;
+    const tableHeaderH = 24;
+    const rowH = 23;
+    const tableH = tableHeaderH + totalFilas * rowH;
+
+    // Altura exacta del lienzo lógico
+    const logicalH = outerPad + 16 + 20 + 32 + 26 + 14 + croquisH + 10 + qrRowH + 12 + 16 + tableH + 14 + 16 + outerPad;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = logicalW * dpr;
+    canvas.height = logicalH * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    // Fondo blanco completo (nítido en WhatsApp claro/oscuro y PDF)
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, logicalW, logicalH);
+
+    // Marco exterior de la tarjeta S-12
+    const cardH = logicalH - outerPad * 2;
+    trazarRectRedondeado(ctx, cardX, outerPad, cardW, cardH, 14);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#0f172a";
+    ctx.stroke();
+
+    let curY = outerPad + 16;
+
+    // 1. Cabecera superior: CONGREGACIÓN ROSARIO + FORMULARIO S-12
+    ctx.font = "800 10.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#475569";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillText("CONGREGACIÓN ROSARIO", innerX, curY + 9);
+
+    const formBadgeText = "FORMULARIO S‑12";
+    ctx.font = "800 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    const formBadgeW = ctx.measureText(formBadgeText).width + 14;
+    const formBadgeX = innerX + innerW - formBadgeW;
+    trazarRectRedondeado(ctx, formBadgeX, curY, formBadgeW, 18, 4);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#0f172a";
+    ctx.stroke();
+    ctx.fillStyle = "#0f172a";
+    ctx.textAlign = "center";
+    ctx.fillText(formBadgeText, formBadgeX + formBadgeW / 2, curY + 9.5);
+
+    curY += 22;
+
+    // 2. Título principal y Badge de Territorio
+    ctx.font = "900 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#0f172a";
+    ctx.textAlign = "left";
+    ctx.fillText("TARJETA DE TERRITORIO", innerX, curY + 14);
+
+    const numTexto = estado.esNegocios ? "NEGOCIOS" : String(estado.numTLimpio || "#");
+    ctx.font = "800 9.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    const lblW = ctx.measureText("TERRITORIO").width;
+    ctx.font = "900 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    const numW = ctx.measureText(numTexto).width;
+    const terrBadgeW = lblW + numW + 28;
+    const terrBadgeX = innerX + innerW - terrBadgeW;
+
+    trazarRectRedondeado(ctx, terrBadgeX, curY + 1, terrBadgeW, 27, 9);
+    ctx.fillStyle = "#0f172a";
+    ctx.fill();
+
+    ctx.font = "800 9.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.textAlign = "left";
+    ctx.fillText("TERRITORIO", terrBadgeX + 11, curY + 15);
+    ctx.font = "900 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(numTexto, terrBadgeX + 11 + lblW + 6, curY + 14.5);
+
+    curY += 34;
+
+    // 3. Chips informativos (Cuadras y Estado)
+    const chipCuadrasTxt = `Cuadras: ${estado.totalCuadras || 0}`;
+    ctx.font = "700 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    const chip1W = ctx.measureText(chipCuadrasTxt).width + 18;
+    trazarRectRedondeado(ctx, innerX, curY, chip1W, 21, 6);
+    ctx.fillStyle = "#f1f5f9";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.stroke();
+    ctx.fillStyle = "#0f172a";
+    ctx.textAlign = "center";
+    ctx.fillText(chipCuadrasTxt, innerX + chip1W / 2, curY + 11);
+
+    const estadoTxt = estado.estadoTexto || "Sin trabajar";
+    const chip2W = Math.min(innerW - chip1W - 8, ctx.measureText(estadoTxt).width + 18);
+    const chip2X = innerX + chip1W + 7;
+    trazarRectRedondeado(ctx, chip2X, curY, chip2W, 21, 6);
+    ctx.fillStyle = estado.estadoBg || "#f1f5f9";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.stroke();
+    ctx.fillStyle = estado.estadoColor || "#475569";
+    ctx.fillText(ajustarTextoACabeza(ctx, estadoTxt, chip2W - 12), chip2X + chip2W / 2, curY + 11);
+
+    curY += 28;
+
+    // 4. Primera línea divisoria horizontal
+    ctx.beginPath();
+    ctx.moveTo(innerX, curY);
+    ctx.lineTo(innerX + innerW, curY);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#0f172a";
+    ctx.stroke();
+
+    curY += 10;
+
+    // 5. Croquis Vectorial del Territorio
+    ctx.save();
+    trazarRectRedondeado(ctx, innerX, curY, innerW, croquisH, 10);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.clip();
+
+    // Cuadrícula de fondo
+    ctx.strokeStyle = "#f1f5f9";
+    ctx.lineWidth = 1;
+    for (let gx = innerX; gx <= innerX + innerW; gx += 22) {
+      ctx.beginPath();
+      ctx.moveTo(gx, curY);
+      ctx.lineTo(gx, curY + croquisH);
+      ctx.stroke();
+    }
+    for (let gy = curY; gy <= curY + croquisH; gy += 22) {
+      ctx.beginPath();
+      ctx.moveTo(innerX, gy);
+      ctx.lineTo(innerX + innerW, gy);
+      ctx.stroke();
+    }
+
+    const poligonos = estado.poligonos || [];
+    if (poligonos.length === 0) {
+      ctx.font = "700 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      ctx.fillStyle = "#64748b";
+      ctx.textAlign = "center";
+      ctx.fillText("Croquis no disponible", innerX + innerW / 2, curY + croquisH / 2);
+    } else {
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      poligonos.forEach(p => {
+        p.coords.forEach(([lat, lng]) => {
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+        });
+      });
+
+      const midLat = (minLat + maxLat) / 2;
+      const cosMid = Math.cos((midLat * Math.PI) / 180);
+      const spanX = Math.max((maxLng - minLng) * cosMid, 0.0001);
+      const spanY = Math.max(maxLat - minLat, 0.0001);
+      const padX = 22;
+      const padY = 16;
+      const availW = innerW - padX * 2;
+      const availH = croquisH - padY * 2;
+      const scale = Math.min(availW / spanX, availH / spanY);
+      const offsetX = innerX + padX + (availW - spanX * scale) / 2;
+      const offsetY = curY + padY + (availH - spanY * scale) / 2;
+
+      const project = (lat, lng) => [
+        offsetX + (lng - minLng) * cosMid * scale,
+        offsetY + (maxLat - lat) * scale
+      ];
+
+      // Dibujar polígonos primero
+      const badges = [];
+      poligonos.forEach(pol => {
+        const pts = pol.coords.map(([lat, lng]) => project(lat, lng));
+        if (pts.length < 3) return;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+
+        if (!pol.esPredicable) {
+          ctx.save();
+          ctx.fillStyle = "rgba(203, 213, 225, 0.45)";
+          ctx.fill();
+          ctx.setLineDash([4, 3]);
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "#94a3b8";
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = "#eff6ff";
+          ctx.fill();
+          ctx.lineWidth = 2.2;
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = "#2563eb";
+          ctx.stroke();
+
+          let sumX = 0, sumY = 0;
+          pts.forEach(([px, py]) => { sumX += px; sumY += py; });
+          let lbl = pol.label;
+          if (!lbl) {
+            const match = String(pol.id || "").match(/cuadra\s*(\d+[a-z]?)/i);
+            if (match) lbl = match[1];
+          }
+          if (lbl) {
+            badges.push({ cx: sumX / pts.length, cy: sumY / pts.length, lbl: String(lbl) });
+          }
+        }
+      });
+
+      // Dibujar círculos numerados encima
+      badges.forEach(b => {
+        ctx.beginPath();
+        ctx.arc(b.cx, b.cy, 9.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#2563eb";
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.font = "900 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(b.lbl, b.cx, b.cy + 0.5);
+      });
+
+      // Escala métrica abajo a la izquierda
+      const metrosPorPixel = 110800 / scale;
+      const targetMetros = 65 * metrosPorPixel;
+      let escalaMetros = 50;
+      if (targetMetros > 350) escalaMetros = 500;
+      else if (targetMetros > 175) escalaMetros = 200;
+      else if (targetMetros > 75) escalaMetros = 100;
+      else if (targetMetros > 35) escalaMetros = 50;
+      else escalaMetros = 25;
+      const escalaPix = Math.round((escalaMetros / 110800) * scale);
+      const sx = innerX + 16;
+      const sy = curY + croquisH - 14;
+
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + escalaPix, sy);
+      ctx.moveTo(sx, sy - 4);
+      ctx.lineTo(sx, sy + 4);
+      ctx.moveTo(sx + escalaPix, sy - 4);
+      ctx.lineTo(sx + escalaPix, sy + 4);
+      ctx.stroke();
+      ctx.font = "800 9.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      ctx.fillStyle = "#475569";
+      ctx.textAlign = "center";
+      ctx.fillText(`${escalaMetros} m`, sx + escalaPix / 2, sy - 8);
+
+      // Brújula Norte arriba a la derecha
+      const cxN = innerX + innerW - 28;
+      const cyN = curY + 28;
+      ctx.beginPath();
+      ctx.arc(cxN, cyN, 15, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cxN, cyN - 11); ctx.lineTo(cxN + 4, cyN - 2); ctx.lineTo(cxN, cyN - 4); ctx.closePath(); ctx.fillStyle = "#dc2626"; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cxN, cyN - 11); ctx.lineTo(cxN - 4, cyN - 2); ctx.lineTo(cxN, cyN - 4); ctx.closePath(); ctx.fillStyle = "#b91c1c"; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cxN, cyN + 11); ctx.lineTo(cxN + 4, cyN + 2); ctx.lineTo(cxN, cyN + 4); ctx.closePath(); ctx.fillStyle = "#94a3b8"; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cxN, cyN + 11); ctx.lineTo(cxN - 4, cyN + 2); ctx.lineTo(cxN, cyN + 4); ctx.closePath(); ctx.fillStyle = "#64748b"; ctx.fill();
+      ctx.font = "900 9.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      ctx.fillStyle = "#dc2626";
+      ctx.textAlign = "center";
+      ctx.fillText("N", cxN, cyN - 14);
+    }
+    ctx.restore();
+
+    // Borde del croquis
+    trazarRectRedondeado(ctx, innerX, curY, innerW, croquisH, 10);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#0f172a";
+    ctx.stroke();
+
+    curY += croquisH + 10;
+
+    // 6. Fila de QR + Enlace directo
+    trazarRectRedondeado(ctx, innerX, curY, innerW, qrRowH, 10);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.stroke();
+
+    const qrX = innerX + 10;
+    const qrY = curY + 5;
+    if (estado.qrImage) {
+      try {
+        ctx.drawImage(estado.qrImage, qrX, qrY, 34, 34);
+      } catch (e) {}
+    } else {
+      trazarRectRedondeado(ctx, qrX, qrY, 34, 34, 4);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.stroke();
+      ctx.font = "800 9px sans-serif";
+      ctx.fillStyle = "#475569";
+      ctx.textAlign = "center";
+      ctx.fillText("QR", qrX + 17, qrY + 17);
+    }
+
+    ctx.textAlign = "left";
+    ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#334155";
+    ctx.fillText("Mapa interactivo Congregación Rosario", qrX + 42, curY + 15);
+    ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#64748b";
+    ctx.fillText(String(estado.deepUrl || "").replace(/^https?:\/\//i, ""), qrX + 42, curY + 30);
+
+    const btnIrW = 94;
+    const btnIrX = innerX + innerW - btnIrW - 10;
+    const btnIrY = curY + 9;
+    trazarRectRedondeado(ctx, btnIrX, btnIrY, btnIrW, 26, 8);
+    ctx.fillStyle = "#2563eb";
+    ctx.fill();
+    ctx.font = "700 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.fillText("Ir a territorio", btnIrX + btnIrW / 2, btnIrY + 13.5);
+
+    curY += qrRowH + 12;
+
+    // 7. Tabla S-12: HISTORIAL DE ASIGNACIONES
+    ctx.font = "900 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#0f172a";
+    ctx.textAlign = "left";
+    ctx.fillText("HISTORIAL DE ASIGNACIONES (S‑12)", innerX, curY + 7);
+    curY += 16;
+
+    const col1W = Math.round(innerW * 0.44);
+    const col2W = Math.round(innerW * 0.28);
+    const col3W = innerW - col1W - col2W;
+
+    // Cabecera de tabla
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(innerX, curY, innerW, tableHeaderH);
+    ctx.font = "800 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "left";
+    ctx.fillText("CAPITÁN", innerX + 7, curY + 12.5);
+    ctx.fillText("INICIO", innerX + col1W + 7, curY + 12.5);
+    ctx.fillText("FINAL", innerX + col1W + col2W + 7, curY + 12.5);
+
+    let rowY = curY + tableHeaderH;
+    for (let i = 0; i < totalFilas; i++) {
+      const esVacia = i >= filasDatos.length;
+      if (!esVacia && i % 2 === 1) {
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(innerX, rowY, innerW, rowH);
+      }
+
+      // Bordes verticales internos
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(innerX + col1W, rowY);
+      ctx.lineTo(innerX + col1W, rowY + rowH);
+      ctx.moveTo(innerX + col1W + col2W, rowY);
+      ctx.lineTo(innerX + col1W + col2W, rowY + rowH);
+      ctx.stroke();
+
+      // Borde inferior de fila
+      ctx.save();
+      if (esVacia) {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "#94a3b8";
+      } else {
+        ctx.strokeStyle = "#cbd5e1";
+      }
+      ctx.beginPath();
+      ctx.moveTo(innerX, rowY + rowH);
+      ctx.lineTo(innerX + innerW, rowY + rowH);
+      ctx.stroke();
+      ctx.restore();
+
+      if (!esVacia) {
+        const ciclo = filasDatos[i];
+        ctx.font = "700 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillStyle = "#0f172a";
+        ctx.textAlign = "left";
+        ctx.fillText(ajustarTextoACabeza(ctx, ciclo.capitan || "Capitán", col1W - 12), innerX + 7, rowY + 12);
+
+        ctx.font = "500 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillStyle = "#1e293b";
+        ctx.fillText(String(ciclo.fechaInicio || ""), innerX + col1W + 7, rowY + 12);
+
+        if (ciclo.completo) {
+          ctx.fillText(String(ciclo.fechaFin || ""), innerX + col1W + col2W + 7, rowY + 12);
+        } else {
+          ctx.font = "700 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+          ctx.fillStyle = "#d97706";
+          ctx.fillText("En progreso", innerX + col1W + col2W + 7, rowY + 12);
+        }
+      }
+
+      rowY += rowH;
+    }
+
+    // Marco exterior de la tabla
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#0f172a";
+    ctx.strokeRect(innerX, curY, innerW, tableH);
+
+    curY += tableH + 14;
+
+    // 8. Segunda línea horizontal
+    ctx.beginPath();
+    ctx.moveTo(innerX, curY);
+    ctx.lineTo(innerX + innerW, curY);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#0f172a";
+    ctx.stroke();
+
+    return canvas;
+  }
+
+  function generarPdfBlobDesdeCanvas(canvas) {
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    const base64 = dataUrl.split(",")[1];
+    const binStr = atob(base64);
+    const jpegBytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) {
+      jpegBytes[i] = binStr.charCodeAt(i);
+    }
+
+    const imgW = canvas.width;
+    const imgH = canvas.height;
+    const pageW = 612;
+    const pageH = 792;
+    const margin = 24;
+    const scale = Math.min((pageW - margin * 2) / imgW, (pageH - margin * 2) / imgH);
+    const drawW = +(imgW * scale).toFixed(2);
+    const drawH = +(imgH * scale).toFixed(2);
+    const posX = +((pageW - drawW) / 2).toFixed(2);
+    const posY = +(pageH - margin - drawH).toFixed(2);
+
+    const enc = new TextEncoder();
+    const chunks = [];
+    let offset = 0;
+    const offsets = [0];
+
+    const pushBytes = (u8) => {
+      chunks.push(u8);
+      offset += u8.length;
+    };
+    const pushStr = (s) => pushBytes(enc.encode(s));
+
+    pushStr("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
+
+    offsets.push(offset);
+    pushStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+    offsets.push(offset);
+    pushStr("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+    offsets.push(offset);
+    pushStr(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+
+    offsets.push(offset);
+    pushStr(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`);
+    pushBytes(jpegBytes);
+    pushStr("\nendstream\nendobj\n");
+
+    const contentStream = `q\n${drawW} 0 0 ${drawH} ${posX} ${posY} cm\n/Im0 Do\nQ\n`;
+    offsets.push(offset);
+    pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+
+    const xrefPos = offset;
+    pushStr(`xref\n0 6\n0000000000 65535 f \n`);
+    for (let i = 1; i <= 5; i++) {
+      pushStr(String(offsets[i]).padStart(10, "0") + " 00000 n \n");
+    }
+    pushStr(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`);
+
+    return new Blob(chunks, { type: "application/pdf" });
+  }
+
+  function descargarBlobArchivo(blob, nombreArchivo) {
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombreArchivo;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 2500);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function mostrarModalPreviewImagenS12(dataUrl, numTLimpio, subtituloAviso) {
+    const prev = document.getElementById("modalPreviewImgS12");
+    if (prev) prev.remove();
+
+    const ov = document.createElement("div");
+    ov.id = "modalPreviewImgS12";
+    ov.className = "terrosa-modal-overlay";
+    ov.style.zIndex = "1000010";
+    ov.innerHTML = `
+      <div class="terrosa-modal-card" style="max-width:420px; padding:16px; display:flex; flex-direction:column; gap:10px; max-height:90vh;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 style="margin:0; font-size:15.5px; font-weight:800; color:#0f172a;">Imagen Tarjeta S‑12 (T-${escaparTextoSeguro(numTLimpio)})</h3>
+          <button type="button" id="btnCerrarPreviewImgS12" class="btn-icon-square">✕</button>
+        </div>
+        <p style="margin:0; font-size:12px; color:#475569; font-weight:600;">${escaparTextoSeguro(subtituloAviso || "Mantén presionada la imagen para guardarla o enviarla.")}</p>
+        <div style="overflow-y:auto; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; padding:6px;">
+          <img src="${dataUrl}" alt="Tarjeta S-12" style="width:100%; height:auto; display:block; border-radius:8px;" />
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    const cerrar = () => { if (document.body.contains(ov)) ov.remove(); };
+    ov.querySelector("#btnCerrarPreviewImgS12").onclick = cerrar;
+    ov.onclick = (e) => { if (e.target === ov) cerrar(); };
+  }
+
   // Modal Principal de la Tarjeta Oficial S-12 con Selector, Historial y Exportación a PDF/Impresión
   window.abrirModalTarjetaS12 = function (preTerritorioId) {
     window.reproducirSonidoClick("tap");
@@ -4655,7 +5355,7 @@ ${lineas.join("\n")}`;
             <button type="button" id="s12BtnImprimir" class="s12-btn-print" title="Imprimir tarjeta o Guardar como archivo PDF">
               <span>Imprimir / Guardar PDF</span>
             </button>
-            <button type="button" id="s12BtnCompartir" class="s12-btn-share" title="Compartir enlace directo a este territorio">
+            <button type="button" id="s12BtnCompartir" class="s12-btn-share" title="Compartir tarjeta S-12 como imagen">
               <span>Compartir</span>
             </button>
           </div>
@@ -4679,7 +5379,7 @@ ${lineas.join("\n")}`;
                 </div>
               </div>
               <div class="s12-chips-row">
-                <span class="s12-chip">Manzanas: <strong id="s12TotalCuadras">0</strong></span>
+                <span class="s12-chip">Cuadras: <strong id="s12TotalCuadras">0</strong></span>
                 <span class="s12-chip" id="s12ChipEstado">Sin trabajar</span>
               </div>
             </div>
@@ -4729,6 +5429,19 @@ ${lineas.join("\n")}`;
     const btnCompartir = modal.querySelector("#s12BtnCompartir");
     const btnCerrar = modal.querySelector("#s12BtnCerrar");
 
+    const estadoActualS12 = {
+      numTLimpio: numInicial,
+      esNegocios: false,
+      totalCuadras: 0,
+      estadoTexto: "Sin trabajar",
+      estadoBg: "#f1f5f9",
+      estadoColor: "#475569",
+      poligonos: [],
+      deepUrl: "",
+      qrImage: null,
+      ciclosInvertidos: []
+    };
+
     const cerrarModal = () => {
       window.reproducirSonidoClick("tap");
       if (document.body.contains(modal)) modal.remove();
@@ -4743,6 +5456,9 @@ ${lineas.join("\n")}`;
     const actualizarTarjeta = (targetId) => {
       const numTLimpio = obtenerNumeroTerritorioLimpio(targetId, targetId);
       const esNegocios = String(numTLimpio).toLowerCase().includes("negocios");
+
+      estadoActualS12.numTLimpio = numTLimpio;
+      estadoActualS12.esNegocios = esNegocios;
 
       // Actualizar select si es necesario
       if (selectTerr) {
@@ -4760,8 +5476,12 @@ ${lineas.join("\n")}`;
       // 2. Extraer polígonos y contar cuadras predicables
       const { poligonos } = obtenerPoligonosTerritorio(numTLimpio);
       const totalPred = poligonos.filter(p => p.esPredicable).length;
+      const totalCuadrasVal = totalPred || poligonos.length || 0;
+      estadoActualS12.poligonos = poligonos;
+      estadoActualS12.totalCuadras = totalCuadrasVal;
+
       const totalCuadrasEl = modal.querySelector("#s12TotalCuadras");
-      if (totalCuadrasEl) totalCuadrasEl.textContent = totalPred || poligonos.length || 0;
+      if (totalCuadrasEl) totalCuadrasEl.textContent = totalCuadrasVal;
 
       // 3. Generar SVG Croquis
       const croquisBox = modal.querySelector("#s12CroquisContainer");
@@ -4771,16 +5491,40 @@ ${lineas.join("\n")}`;
 
       // 4. URL de Deep Link y Código QR
       const deepUrl = `https://kokevazquez.github.io/TerriPubli/?t=${numTLimpio}`;
+      estadoActualS12.deepUrl = deepUrl;
+      estadoActualS12.qrImage = null;
+
       const btnIr = modal.querySelector("#s12BtnIrTerritorio");
       if (btnIr) {
         btnIr.href = deepUrl;
       }
 
+      const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=1&data=${encodeURIComponent(deepUrl)}`;
       const qrImg = modal.querySelector("#s12QrImg");
       if (qrImg) {
-        qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=90x90&margin=1&data=${encodeURIComponent(deepUrl)}`;
+        qrImg.style.display = "";
+        qrImg.src = qrSrc;
         qrImg.onerror = () => { qrImg.style.display = "none"; };
       }
+
+      // Precargar QR limpio por CORS como DataURL para renderizado de imagen/PDF sin taint
+      fetch(qrSrc, { mode: "cors" })
+        .then(r => (r.ok ? r.blob() : null))
+        .then(blob => {
+          if (!blob) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              if (estadoActualS12.deepUrl === deepUrl) {
+                estadoActualS12.qrImage = img;
+              }
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(blob);
+        })
+        .catch(() => {});
 
       // 5. Historial de Asignaciones desde LocalStorage
       const reportes = JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]");
@@ -4803,9 +5547,9 @@ ${lineas.join("\n")}`;
         const repsFiltrados = repsT.filter(r => reporteCumpleFiltroActivo(r));
         const periodoTexto = obtenerTextoPeriodoFiltro();
         if (repsFiltrados.length === 0) {
-          chipEstado.innerHTML = `Sin trabajar en ${periodoTexto}`;
-          chipEstado.style.background = "#f1f5f9";
-          chipEstado.style.color = "#475569";
+          estadoActualS12.estadoTexto = `Sin trabajar en ${periodoTexto}`;
+          estadoActualS12.estadoBg = "#f1f5f9";
+          estadoActualS12.estadoColor = "#475569";
         } else {
           // Contar cuadras trabajadas en el periodo
           const cuadrasHechasSet = new Set();
@@ -4828,26 +5572,29 @@ ${lineas.join("\n")}`;
           const totRef = totalPred || poligonos.length || 0;
           const completo = totRef > 0 && trabajadas >= totRef;
           if (completo) {
-            chipEstado.innerHTML = "Completado";
-            chipEstado.style.background = "#dcfce7";
-            chipEstado.style.color = "#166534";
+            estadoActualS12.estadoTexto = "Completado";
+            estadoActualS12.estadoBg = "#dcfce7";
+            estadoActualS12.estadoColor = "#166534";
           } else {
-            chipEstado.innerHTML = `Pendiente (${trabajadas}/${totRef})`;
-            chipEstado.style.background = "#fef3c7";
-            chipEstado.style.color = "#92400e";
+            estadoActualS12.estadoTexto = `Pendiente (${trabajadas}/${totRef})`;
+            estadoActualS12.estadoBg = "#fef3c7";
+            estadoActualS12.estadoColor = "#92400e";
           }
         }
+        chipEstado.innerHTML = estadoActualS12.estadoTexto;
+        chipEstado.style.background = estadoActualS12.estadoBg;
+        chipEstado.style.color = estadoActualS12.estadoColor;
       }
 
       // Calcular ciclos de asignación completos S-12 (idéntico a la hoja oficial S-13)
       const ciclosS12 = calcularCiclosAsignacionS12(numTLimpio, reportes, totalPred);
+      const ciclosInvertidos = ciclosS12.slice().reverse();
+      estadoActualS12.ciclosInvertidos = ciclosInvertidos;
 
       // Llenar tabla S-12
       const tbody = modal.querySelector("#s12TableBody");
       if (tbody) {
         let rowsHtml = "";
-        // Mostrar del más reciente al más antiguo
-        const ciclosInvertidos = ciclosS12.slice().reverse();
 
         ciclosInvertidos.forEach(ciclo => {
           rowsHtml += `
@@ -4968,48 +5715,146 @@ ${lineas.join("\n")}`;
       };
     }
 
-    // Botón Imprimir / Guardar como PDF
+    async function exportarTarjetaS12ComoPdfFallback() {
+      const numLimpio = estadoActualS12.numTLimpio || numInicial;
+      const nombrePdf = `Tarjeta_S12_Territorio_${numLimpio}.pdf`;
+      const canvas = generarCanvasTarjetaS12(estadoActualS12);
+      const pdfBlob = generarPdfBlobDesdeCanvas(canvas);
+
+      if (window.TerRosaAndroid && typeof window.TerRosaAndroid.savePdf === "function") {
+        const reader = new FileReader();
+        reader.onload = () => {
+          window.TerRosaAndroid.savePdf(String(reader.result || ""), nombrePdf);
+        };
+        reader.readAsDataURL(pdfBlob);
+        return;
+      }
+
+      if (navigator.canShare && typeof File !== "undefined") {
+        try {
+          const pdfFile = new File([pdfBlob], nombrePdf, { type: "application/pdf" });
+          if (navigator.canShare({ files: [pdfFile] })) {
+            await navigator.share({
+              files: [pdfFile],
+              title: `Tarjeta S-12 • Territorio ${numLimpio}`
+            });
+            return;
+          }
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+
+      descargarBlobArchivo(pdfBlob, nombrePdf);
+      if (/; wv\)/i.test(navigator.userAgent)) {
+        mostrarModalPreviewImagenS12(
+          canvas.toDataURL("image/png"),
+          numLimpio,
+          "Tu versión actual de la app no permite abrir el diálogo de impresión. Mantén presionada la imagen para guardarla o abre la web en Chrome."
+        );
+      } else {
+        mostrarToastDiscreto("Archivo PDF descargado");
+      }
+    }
+
+    // Botón Imprimir / Guardar como PDF (compatible con Android WebView, iOS, PWA y PC)
     if (btnImprimir) {
-      btnImprimir.onclick = () => {
+      btnImprimir.onclick = async () => {
         window.reproducirSonidoClick("tap");
-        window.print();
+        const numLimpio = estadoActualS12.numTLimpio || numInicial;
+
+        // 1. Bridge nativo Android PrintManager (si la APK está actualizada)
+        if (window.TerRosaAndroid && typeof window.TerRosaAndroid.printPage === "function") {
+          window.TerRosaAndroid.printPage(`Tarjeta_S12_Territorio_${numLimpio}`);
+          return;
+        }
+
+        // 2. Android WebView sin bridge actualizado: window.print() no hace nada en WebView
+        if (/; wv\)/i.test(navigator.userAgent)) {
+          await exportarTarjetaS12ComoPdfFallback();
+          return;
+        }
+
+        // 3. Navegador / PWA: intentar window.print() y detectar si fue ignorado
+        let printInvocado = false;
+        const onBeforePrint = () => { printInvocado = true; };
+        window.addEventListener("beforeprint", onBeforePrint, { once: true });
+
+        const t0 = Date.now();
+        try {
+          window.print();
+        } catch (err) { }
+        const dt = Date.now() - t0;
+
+        setTimeout(async () => {
+          window.removeEventListener("beforeprint", onBeforePrint);
+          if (!printInvocado && dt < 150) {
+            await exportarTarjetaS12ComoPdfFallback();
+          }
+        }, 450);
       };
     }
 
-    // Botón Compartir
+    // Botón Compartir: genera la tarjeta S-12 como imagen PNG y la comparte directamente
     if (btnCompartir) {
-      btnCompartir.onclick = () => {
+      btnCompartir.onclick = async () => {
         window.reproducirSonidoClick("tap");
-        const valSel = selectTerr ? selectTerr.value : numInicial;
-        const numTLimpio = obtenerNumeroTerritorioLimpio(valSel, valSel);
-        const deepUrl = `https://kokevazquez.github.io/TerriPubli/?t=${numTLimpio}`;
-        const textoShare = `Tarjeta S-12: Territorio ${numTLimpio} — Congregación Rosario\nVer mapa y croquis: ${deepUrl}`;
+        const spanBtn = btnCompartir.querySelector("span");
+        const txtOrig = spanBtn ? spanBtn.textContent : "Compartir";
+        btnCompartir.disabled = true;
+        if (spanBtn) spanBtn.textContent = "Generando...";
 
-        if (navigator.share) {
-          navigator.share({
-            title: `Tarjeta S-12 • Territorio ${numTLimpio}`,
-            text: textoShare,
-            url: deepUrl
-          }).catch(() => {});
-        } else if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(deepUrl).then(() => {
-            mostrarToastDiscreto("Enlace copiado al portapapeles");
-          }).catch(() => {
-            mostrarToastDiscreto("Enlace: " + deepUrl);
-          });
-        } else {
-          try {
-            const tmp = document.createElement("textarea");
-            tmp.value = deepUrl;
-            tmp.style.cssText = "position:fixed;left:-9999px;top:0;";
-            document.body.appendChild(tmp);
-            tmp.select();
-            document.execCommand("copy");
-            tmp.remove();
-            mostrarToastDiscreto("Enlace copiado al portapapeles");
-          } catch (e) {
-            mostrarToastDiscreto("Enlace: " + deepUrl);
+        try {
+          const numLimpio = estadoActualS12.numTLimpio || numInicial;
+          const nomTerr = estadoActualS12.esNegocios ? "Negocios" : numLimpio;
+          const deepUrl = estadoActualS12.deepUrl || `https://kokevazquez.github.io/TerriPubli/?t=${numLimpio}`;
+          const textoShare = `Tarjeta S-12: Territorio ${nomTerr} — Congregación Rosario\n${deepUrl}`;
+          const nombreImg = `Tarjeta_S12_Territorio_${numLimpio}.png`;
+
+          const canvas = generarCanvasTarjetaS12(estadoActualS12);
+          const pngBlob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+          const dataUrl = canvas.toDataURL("image/png");
+
+          // 1. Bridge nativo Android (Intent.ACTION_SEND con image/png)
+          if (window.TerRosaAndroid && typeof window.TerRosaAndroid.shareImage === "function") {
+            window.TerRosaAndroid.shareImage(dataUrl, nombreImg, `Tarjeta S-12 • Territorio ${nomTerr}`, textoShare);
+            return;
           }
+
+          // 2. Web Share API con archivos (WhatsApp / Android Chrome / iOS Safari)
+          if (pngBlob && navigator.canShare && typeof File !== "undefined") {
+            const imgFile = new File([pngBlob], nombreImg, { type: "image/png" });
+            if (navigator.canShare({ files: [imgFile] })) {
+              try {
+                await navigator.share({
+                  files: [imgFile],
+                  title: `Tarjeta S-12 • Territorio ${nomTerr}`,
+                  text: textoShare
+                });
+                return;
+              } catch (err) {
+                if (err && err.name === "AbortError") return;
+              }
+            }
+          }
+
+          // 3. Fallback: descargar PNG (PC) o mostrar vista previa en WebView antiguo
+          if (/; wv\)/i.test(navigator.userAgent)) {
+            mostrarModalPreviewImagenS12(
+              dataUrl,
+              numLimpio,
+              "Mantén presionada la imagen para guardarla o compartirla por WhatsApp."
+            );
+          } else if (pngBlob) {
+            descargarBlobArchivo(pngBlob, nombreImg);
+            mostrarToastDiscreto("Imagen S-12 descargada");
+          }
+        } catch (err) {
+          console.warn("Error generando imagen S-12:", err);
+          mostrarToastDiscreto("No se pudo generar la imagen S-12");
+        } finally {
+          btnCompartir.disabled = false;
+          if (spanBtn) spanBtn.textContent = txtOrig;
         }
       };
     }

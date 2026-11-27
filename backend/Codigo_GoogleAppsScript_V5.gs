@@ -209,6 +209,9 @@ function doPost(e) {
             }
           }
           if (repEdit.capitan) sheetCuadras.getRange(eIdx + 1, 7).setValue(repEdit.capitan);
+          if (typeof repEdit.visitaSC !== "undefined") {
+            sheetCuadras.getRange(eIdx + 1, 8).setValue(repEdit.visitaSC ? "SÍ" : "NO");
+          }
           sheetCuadras.getRange(eIdx + 1, 9).setValue("APROBADO");
         }
       }

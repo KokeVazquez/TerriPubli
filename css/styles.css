@@ -2715,6 +2715,7 @@ body.modo-oscuro .etiqueta-poligono {
     padding: 0 !important;
     width: 100% !important;
     height: auto !important;
+    overflow: visible !important;
   }
 
   #map,
@@ -2723,6 +2724,9 @@ body.modo-oscuro .etiqueta-poligono {
   .floating-gps-btn,
   .gps-banner-top,
   .tarjeta-info-capitan,
+  #panelSemaforoHoy,
+  #toastDiscreto,
+  #menuContextual,
   #menu-panel,
   #loader,
   .s12-modal-toolbar,
@@ -3215,7 +3219,7 @@ body.modo-oscuro .comentario-desplegable summary {
 }
 
 
-/* Filtros unificados de Historial: Año, Mes y Territorio con el mismo color y tamaño */
+/* Filtros unificados de Historial: Año, Mes, Territorio y Visita con el mismo color y tamaño */
 .filtro-historial-control {
   width: 100% !important;
   min-width: 0 !important;
@@ -3224,9 +3228,9 @@ body.modo-oscuro .comentario-desplegable summary {
   border: 1.5px solid var(--terrosa-border, #cbd5e1) !important;
   background: var(--terrosa-surface-elevated, #f8fafc) !important;
   color: var(--terrosa-text-primary, #0f172a) !important;
-  font-size: 13px !important;
+  font-size: 12px !important;
   font-weight: 700 !important;
-  padding: 0 4px !important;
+  padding: 0 3px !important;
   box-sizing: border-box !important;
   outline: none !important;
   cursor: pointer !important;
@@ -3246,10 +3250,19 @@ body.modo-oscuro .comentario-desplegable summary {
 }
 
 select.filtro-historial-control, .terrosa-modal-card select.filtro-historial-control {
-  font-size: 13px !important;
+  font-size: 12px !important;
   text-align: center !important;
   text-align-last: center !important;
-  padding: 0 4px !important;
+  padding: 0 3px !important;
+}
+
+@media (max-width: 400px) {
+  .filtro-historial-control,
+  select.filtro-historial-control,
+  .terrosa-modal-card select.filtro-historial-control {
+    font-size: 11.2px !important;
+    padding: 0 2px !important;
+  }
 }
 
 .filtro-historial-control:active {
