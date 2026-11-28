@@ -1321,6 +1321,74 @@
     return Array.from(mapa.values()).sort((a, b) => b.key.localeCompare(a.key));
   }
 
+  function calcularPorcentajeTrabajadoHistorial(reportesFiltrados, terrFiltro) {
+    const tFiltroNorm = String(terrFiltro || "").trim().toLowerCase();
+    const hechasPorTerr = new Map();
+
+    (reportesFiltrados || []).forEach(r => {
+      const idLow = String(r.territorioId || "").toLowerCase();
+      const numLow = String(r.territorioNumero || "").toLowerCase();
+      const numR = (idLow.includes("negocio") || numLow.includes("negocio"))
+        ? "negocios"
+        : String(obtenerNumeroTerritorioLimpio(r.territorioId, r.territorioNumero)).trim().toLowerCase();
+      if (!numR) return;
+      if (!hechasPorTerr.has(numR)) hechasPorTerr.set(numR, new Set());
+      const setR = hechasPorTerr.get(numR);
+      if (Array.isArray(r.cuadras)) {
+        r.cuadras.forEach(cId => {
+          obtenerVariantesIdCuadra(cId, numR).forEach(v => setR.add(v));
+        });
+      }
+    });
+
+    let totalCuadras = 0;
+    let cuadrasTrabajadas = 0;
+
+    if (window.TERRITORIOS_DATA && Array.isArray(window.TERRITORIOS_DATA) && window.TERRITORIOS_DATA.length > 0) {
+      window.TERRITORIOS_DATA.forEach(t => {
+        const d = t.datos || {};
+        const rawId = String(d.id || "").toLowerCase();
+        const rawNum = String(d.numeroTerritorio !== undefined ? d.numeroTerritorio : "").toLowerCase();
+        const numT = (rawId.includes("negocio") || rawNum.includes("negocio"))
+          ? "negocios"
+          : String(obtenerNumeroTerritorioLimpio(d.id, d.numeroTerritorio !== undefined ? d.numeroTerritorio : d.id)).trim().toLowerCase();
+        if (!numT) return;
+        if (tFiltroNorm && numT !== tFiltroNorm) return;
+
+        const poligonos = Array.isArray(d.poligonos) ? d.poligonos : [];
+        const predicables = poligonos.filter(pol => typeof window.esCuadraPredicable === "function" ? window.esCuadraPredicable(pol) : true);
+        totalCuadras += predicables.length;
+
+        const setHechas = hechasPorTerr.get(numT);
+        if (setHechas && setHechas.size > 0) {
+          predicables.forEach(pol => {
+            const polId = pol.id || "";
+            const vars = obtenerVariantesIdCuadra(polId, numT);
+            if (pol.label) obtenerVariantesIdCuadra(pol.label, numT).forEach(v => vars.push(v));
+            if (vars.some(v => setHechas.has(v))) {
+              cuadrasTrabajadas++;
+            }
+          });
+        }
+      });
+    } else {
+      Object.keys(CUADRAS_MAP).forEach(k => {
+        const numT = String(k).toLowerCase();
+        if (tFiltroNorm && numT !== tFiltroNorm) return;
+        const tot = CUADRAS_MAP[k] || 0;
+        totalCuadras += tot;
+        const setHechas = hechasPorTerr.get(numT);
+        if (setHechas) {
+          const unicasCortas = new Set(Array.from(setHechas).map(c => aCodigoCortoCuadra(c, numT)));
+          cuadrasTrabajadas += Math.min(tot, unicasCortas.size);
+        }
+      });
+    }
+
+    const porcentaje = totalCuadras > 0 ? Math.min(100, Math.round((cuadrasTrabajadas / totalCuadras) * 100)) : 0;
+    return { totalCuadras, cuadrasTrabajadas, porcentaje };
+  }
+
   window.abrirModalHistorialRegistros = function () {
     window.reproducirSonidoClick("tap");
     const todosReportes = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
@@ -1329,6 +1397,11 @@
     // Heredar filtro activo del mapa principal
     let filtroAnioSel = anioFiltroActivo || "2026";
     let mesesHistorialSel = new Set(mesesFiltroActivos);
+    let terrFiltroSel = "";
+    let visitaFiltroKey = "";
+    let visitaFiltroLabel = "";
+    let prevAnioAntesVisita = null;
+    let prevMesesAntesVisita = null;
 
     function obtenerTextoBotonMesesHistorial() {
       if (mesesHistorialSel.size === 0 || mesesHistorialSel.size === 12) {
@@ -1342,32 +1415,28 @@
           const mObj = NOMBRES_MESES.find(m => m.num === num);
           return mObj ? mObj.abrev : num;
         });
-        return arr.join(",");
+        return arr.join(", ");
       } else {
         return `${mesesHistorialSel.size} meses`;
       }
     }
 
-    function construirOpcionesVisitaHtml(listaReps) {
-      const periodos = obtenerPeriodosVisitaSC(listaReps);
-      const dinamicas = periodos.map(pv =>
-        `<option value="periodo:${pv.key}" data-anio-srv="${pv.anioSrv}" data-mes="${pv.mes}">${pv.label} (${pv.count})</option>`
-      ).join("");
-      return `
-        <option value="">Visita</option>
-        <option value="si">Con visita S.C.</option>
-        ${dinamicas}
-        <option value="no">Sin visita S.C.</option>
-      `;
+    function obtenerTextoAnioHistorial() {
+      return filtroAnioSel === "todos" ? "Todos" : String(filtroAnioSel);
+    }
+
+    function obtenerTextoTerritorioHistorial() {
+      if (!terrFiltroSel) return "Todos";
+      return terrFiltroSel === "negocios" ? "Negocios" : `T-${terrFiltroSel}`;
     }
 
     const modal = document.createElement("div");
     modal.className = "terrosa-modal-overlay";
     modal.innerHTML = `
-      <div class="terrosa-modal-card terrosa-modal-large" style="height:min(86vh, 640px); min-height:480px; display:flex; flex-direction:column; padding:20px 18px; box-sizing:border-box;">
+      <div class="terrosa-modal-card terrosa-modal-large" style="height:min(88vh, 660px); min-height:480px; display:flex; flex-direction:column; padding:20px 18px; box-sizing:border-box;">
         <!-- Cabecera Minimalista -->
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-shrink:0; gap:8px;">
-          <h3 style="margin:0; font-size:16.5px; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">Territorios trabajados</h3>
+          <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">Territorios trabajados</h3>
           <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
             <button id="btnHistorialVerS12" class="btn-icon-square" title="Ver e Imprimir Tarjeta S-12 (PDF)" style="width:auto; min-width:44px; padding:0 9px; font-size:12px; font-weight:800; background:#f0fdf4; color:#166534; border:1.5px solid #bbf7d0; white-space:nowrap;">S&#8209;12</button>
             <button id="btnSyncHistorialModal" class="btn-icon-square" title="Sincronizar con la nube"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg></button>
@@ -1376,33 +1445,46 @@
         </div>
 
         <!-- Buscador Rápido con botón de limpiar -->
-        <div style="position:relative; margin-bottom:8px; flex-shrink:0;">
-          <input type="text" id="buscadorHistorial" placeholder="Escribe aquí..." autocomplete="off" style="
+        <div style="position:relative; margin-bottom:10px; flex-shrink:0;">
+          <input type="text" id="buscadorHistorial" placeholder="Buscar territorio, capitán o fecha..." autocomplete="off" style="
             width:100%; padding:9px 34px 9px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:13.5px; font-weight:600; box-sizing:border-box; outline:none; font-family:inherit; background:#ffffff; color:#0f172a;
           " />
           <button type="button" id="btnLimpiarBuscadorHistorial" style="display:none; position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94a3b8; font-size:14px; font-weight:700; cursor:pointer; padding:4px;">✕</button>
         </div>
 
-        <!-- Cuatro Filtros: Año de Servicio, Mes, Territorio y Visita S.C. -->
-        <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px; margin-bottom:8px; flex-shrink:0;">
-          <select id="filtroHistorialAnio" class="filtro-historial-control" title="Año">
-            ${obtenerListaAniosServicio().map(y => `<option value="${y}" ${String(filtroAnioSel) === String(y) ? "selected" : ""}>${y}</option>`).join("")}
-            <option value="todos" ${filtroAnioSel === "todos" ? "selected" : ""}>Todos</option>
-          </select>
-
-          <button type="button" id="btnHistorialMesesFiltro" class="filtro-historial-control" title="Mes">
-            <span id="txtHistorialMesLabel" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; text-align:center;">${obtenerTextoBotonMesesHistorial()}</span>
-            <span style="font-size:9px; margin-left:1px; opacity:0.6; flex-shrink:0;">▾</span>
+        <!-- Filtros organizados en 2 bloques (Año + Mes / Territorio + Visita) -->
+        <div class="historial-filtros-grid">
+          <button type="button" id="btnHistorialAnioFiltro" class="filtro-historial-control" title="Filtrar por año de servicio">
+            <span class="filtro-hist-texto">
+              <span class="filtro-hist-lbl">Año:</span>
+              <span class="filtro-hist-val" id="txtHistorialAnioLabel">${obtenerTextoAnioHistorial()}</span>
+            </span>
+            <span class="filtro-hist-caret">▾</span>
           </button>
 
-          <select id="filtroHistorialTerritorio" class="filtro-historial-control" title="Territorio">
-            <option value="">Todos</option>
-            ${obtenerOpcionesTerritoriosDisponibles().map(op => `<option value="${op.val}">${op.val === 'negocios' ? 'Negocios' : op.val}</option>`).join("")}
-          </select>
+          <button type="button" id="btnHistorialMesesFiltro" class="filtro-historial-control" title="Filtrar por mes">
+            <span class="filtro-hist-texto">
+              <span class="filtro-hist-lbl">Mes:</span>
+              <span class="filtro-hist-val" id="txtHistorialMesLabel">${obtenerTextoBotonMesesHistorial()}</span>
+            </span>
+            <span class="filtro-hist-caret">▾</span>
+          </button>
 
-          <select id="filtroHistorialVisita" class="filtro-historial-control" title="Visita S.C.">
-            ${construirOpcionesVisitaHtml(todosReportes)}
-          </select>
+          <button type="button" id="btnHistorialTerritorioFiltro" class="filtro-historial-control" title="Filtrar por territorio">
+            <span class="filtro-hist-texto">
+              <span class="filtro-hist-lbl">Territorio:</span>
+              <span class="filtro-hist-val" id="txtHistorialTerrLabel">${obtenerTextoTerritorioHistorial()}</span>
+            </span>
+            <span class="filtro-hist-caret">▾</span>
+          </button>
+
+          <button type="button" id="btnHistorialVisitaFiltro" class="filtro-historial-control" title="Filtrar por visita del S.C.">
+            <span class="filtro-hist-texto">
+              <span class="filtro-hist-val" id="txtHistorialVisitaLabel">Visita</span>
+            </span>
+            <span class="filtro-hist-caret" id="caretHistorialVisita">▾</span>
+            <span role="button" id="btnQuitarVisitaHistorial" class="btn-quitar-visita-pill" title="Quitar filtro de visita" style="display:none;">✕</span>
+          </button>
         </div>
 
         <!-- Contador dinámico de resultados -->
@@ -1412,6 +1494,17 @@
 
         <!-- Lista de Tarjetas Estéticas con Contenedor Fijo y Scroll Interno -->
         <div id="listaItemsHistorial" style="overflow-y:auto; flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; padding-right:2px;"></div>
+
+        <!-- Indicador inferior de porcentaje trabajado por cuadras -->
+        <div class="historial-progreso-footer" id="historialProgresoFooter">
+          <div class="historial-progreso-top">
+            <span class="historial-progreso-pct" id="txtHistorialPorcentaje">0% trabajado</span>
+            <span class="historial-progreso-detalle" id="txtHistorialDetalleCuadras">0 / 0 cuadras</span>
+          </div>
+          <div class="historial-progreso-barra">
+            <div class="historial-progreso-relleno" id="barHistorialPorcentaje"></div>
+          </div>
+        </div>
       </div>
     `;
 
@@ -1427,24 +1520,42 @@
       if (e.target === modal) cerrar();
     };
 
-    const selectAnio = modal.querySelector("#filtroHistorialAnio");
-    const selectTerritorio = modal.querySelector("#filtroHistorialTerritorio");
-    const selectVisita = modal.querySelector("#filtroHistorialVisita");
+    const btnAnioFiltro = modal.querySelector("#btnHistorialAnioFiltro");
+    const txtAnioLabel = modal.querySelector("#txtHistorialAnioLabel");
     const btnMesesFiltro = modal.querySelector("#btnHistorialMesesFiltro");
     const txtMesLabel = modal.querySelector("#txtHistorialMesLabel");
+    const btnTerrFiltro = modal.querySelector("#btnHistorialTerritorioFiltro");
+    const txtTerrLabel = modal.querySelector("#txtHistorialTerrLabel");
+    const btnVisitaFiltro = modal.querySelector("#btnHistorialVisitaFiltro");
+    const txtVisitaLabel = modal.querySelector("#txtHistorialVisitaLabel");
+    const caretVisita = modal.querySelector("#caretHistorialVisita");
+    const btnQuitarVisita = modal.querySelector("#btnQuitarVisitaHistorial");
+
     const inputBuscador = modal.querySelector("#buscadorHistorial");
     const btnLimpiarBusq = modal.querySelector("#btnLimpiarBuscadorHistorial");
     const lblContador = modal.querySelector("#lblContadorHistorial");
     const cont = modal.querySelector("#listaItemsHistorial");
+    const txtPorcentaje = modal.querySelector("#txtHistorialPorcentaje");
+    const txtDetalleCuadras = modal.querySelector("#txtHistorialDetalleCuadras");
+    const barPorcentaje = modal.querySelector("#barHistorialPorcentaje");
 
-    function refrescarOpcionesVisita() {
-      if (!selectVisita) return;
-      const valPrevio = selectVisita.value;
-      const repsActuales = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
-        .filter(r => perteneceAVersionActiva(r));
-      selectVisita.innerHTML = construirOpcionesVisitaHtml(repsActuales);
-      if (Array.from(selectVisita.options).some(o => o.value === valPrevio)) {
-        selectVisita.value = valPrevio;
+    function actualizarEtiquetasFiltrosHistorial() {
+      if (txtAnioLabel) txtAnioLabel.textContent = obtenerTextoAnioHistorial();
+      if (txtMesLabel) txtMesLabel.textContent = obtenerTextoBotonMesesHistorial();
+      if (txtTerrLabel) txtTerrLabel.textContent = obtenerTextoTerritorioHistorial();
+
+      if (btnVisitaFiltro && txtVisitaLabel) {
+        if (visitaFiltroKey) {
+          txtVisitaLabel.textContent = visitaFiltroLabel || "Visita";
+          btnVisitaFiltro.classList.add("filtro-activo-visita");
+          if (caretVisita) caretVisita.style.display = "none";
+          if (btnQuitarVisita) btnQuitarVisita.style.display = "inline-flex";
+        } else {
+          txtVisitaLabel.textContent = "Visita";
+          btnVisitaFiltro.classList.remove("filtro-activo-visita");
+          if (caretVisita) caretVisita.style.display = "inline";
+          if (btnQuitarVisita) btnQuitarVisita.style.display = "none";
+        }
       }
     }
 
@@ -1455,7 +1566,6 @@
         btnSync.classList.add("sync-spinning");
         window.sincronizarConNube(true).then(() => {
           btnSync.classList.remove("sync-spinning");
-          refrescarOpcionesVisita();
           renderizarListaFiltrada();
         });
       };
@@ -1465,9 +1575,8 @@
     if (btnHistS12) {
       btnHistS12.onclick = () => {
         window.reproducirSonidoClick("tap");
-        const valSel = selectTerritorio ? selectTerritorio.value : "";
         if (typeof window.abrirModalTarjetaS12 === "function") {
-          window.abrirModalTarjetaS12(valSel || (window.territorioActivo ? window.territorioActivo._id : "1"));
+          window.abrirModalTarjetaS12(terrFiltroSel || (window.territorioActivo ? window.territorioActivo._id : "1"));
         }
       };
     }
@@ -1477,8 +1586,7 @@
         .filter(r => perteneceAVersionActiva(r));
 
       const query = (inputBuscador ? inputBuscador.value : "").trim().toLowerCase();
-      const terrFiltro = (selectTerritorio ? selectTerritorio.value : "").trim().toLowerCase();
-      const visitaFiltro = (selectVisita ? selectVisita.value : "").trim();
+      const terrFiltro = (terrFiltroSel || "").trim().toLowerCase();
       const filtrarMes = (mesesHistorialSel.size > 0 && mesesHistorialSel.size < 12);
 
       if (btnLimpiarBusq) {
@@ -1495,19 +1603,14 @@
         // Filtro de Meses
         if (filtrarMes && !mesesHistorialSel.has(p.mes)) return false;
 
-        // Filtro por selector rápido de territorio
+        // Filtro por territorio
         const tNumRaw = String(r.territorioNumero || r.territorioId || "").replace(/^territorio/i, "").trim().toLowerCase();
         if (terrFiltro && tNumRaw !== terrFiltro) return false;
 
         // Filtro de Visita del S.C.
-        if (visitaFiltro === "si" || visitaFiltro.startsWith("periodo:")) {
+        if (visitaFiltroKey) {
           if (!esReporteVisitaSC(r)) return false;
-          if (visitaFiltro.startsWith("periodo:")) {
-            const targetYM = visitaFiltro.slice("periodo:".length);
-            if (`${p.anio}-${p.mes}` !== targetYM) return false;
-          }
-        } else if (visitaFiltro === "no") {
-          if (esReporteVisitaSC(r)) return false;
+          if (`${p.anio}-${p.mes}` !== visitaFiltroKey) return false;
         }
 
         // Filtro de Búsqueda de Texto
@@ -1517,7 +1620,6 @@
           const fechaStr = String(r.fecha || "").toLowerCase();
           const fechaDisp = (p.fechaDisplay || "").toLowerCase();
 
-          // Reconocer "t24", "t-24", "terr 24", "24"
           const queryTerrLimpio = query.replace(/^(t|terr|territorio)[-\s]*/i, "").trim();
           const matchTerrExacto = queryTerrLimpio && (tNumRaw === queryTerrLimpio);
           const matchTerrTexto = tNumRaw.includes(query) || `territorio ${tNumRaw}`.includes(query) || `t${tNumRaw}`.includes(query);
@@ -1541,6 +1643,27 @@
       if (lblContador) {
         const terrUnicos = new Set(listaOrdenada.map(r => String(r.territorioNumero || r.territorioId || "").trim()).filter(Boolean)).size;
         lblContador.textContent = `Mostrando ${listaOrdenada.length} de ${reportes.length} registros${listaOrdenada.length > 0 ? ` (${terrUnicos} terr.)` : ""}`;
+      }
+
+      // Actualizar indicador inferior de porcentaje trabajado por cuadras
+      const statsPct = calcularPorcentajeTrabajadoHistorial(filtrados, terrFiltro);
+      if (txtPorcentaje) {
+        txtPorcentaje.textContent = `${statsPct.porcentaje}% trabajado`;
+      }
+      if (txtDetalleCuadras) {
+        txtDetalleCuadras.textContent = `${statsPct.cuadrasTrabajadas} / ${statsPct.totalCuadras} cuadras`;
+      }
+      if (barPorcentaje) {
+        barPorcentaje.style.width = `${statsPct.porcentaje}%`;
+        if (statsPct.porcentaje >= 80) {
+          barPorcentaje.style.background = "#16a34a";
+        } else if (statsPct.porcentaje >= 40) {
+          barPorcentaje.style.background = "#2563eb";
+        } else if (statsPct.porcentaje > 0) {
+          barPorcentaje.style.background = "#d97706";
+        } else {
+          barPorcentaje.style.background = "#94a3b8";
+        }
       }
 
       if (listaOrdenada.length === 0) {
@@ -1603,7 +1726,6 @@
           window.reproducirSonidoClick("tap");
           const id = btn.dataset.id;
           abrirModalEditarRegistro(id, () => {
-            refrescarOpcionesVisita();
             renderizarListaFiltrada();
           });
         };
@@ -1615,7 +1737,6 @@
           const ejecutarEliminar = () => {
             if (typeof window.reproducirSonidoClick === "function") window.reproducirSonidoClick("delete");
             descartarReporte(id);
-            refrescarOpcionesVisita();
             renderizarListaFiltrada();
             mostrarToastDiscreto("Registro eliminado del historial");
           };
@@ -1652,42 +1773,256 @@
       });
     }
 
-    if (selectTerritorio) {
-      selectTerritorio.addEventListener("change", () => {
-        window.reproducirSonidoClick("tap");
-        renderizarListaFiltrada();
-      });
-    }
-
-    if (selectVisita) {
-      selectVisita.addEventListener("change", () => {
-        window.reproducirSonidoClick("tap");
-        const val = selectVisita.value;
-        if (val.startsWith("periodo:")) {
-          const opt = selectVisita.selectedOptions[0];
-          const anioSrv = opt && opt.dataset.anioSrv ? opt.dataset.anioSrv : "";
-          const mes = opt && opt.dataset.mes ? opt.dataset.mes : "";
-          if (anioSrv) {
-            filtroAnioSel = anioSrv;
-            if (selectAnio) selectAnio.value = anioSrv;
-          }
-          if (mes) {
-            mesesHistorialSel = new Set([mes]);
-            if (txtMesLabel) txtMesLabel.textContent = obtenerTextoBotonMesesHistorial();
-          }
-        }
-        renderizarListaFiltrada();
-      });
-    }
-
-    selectAnio.addEventListener("change", () => {
+    // Selector personalizado de Año de Servicio en Historial
+    function abrirSelectorAnioHistorial() {
       window.reproducirSonidoClick("tap");
-      filtroAnioSel = selectAnio.value;
-      if (selectVisita && selectVisita.value.startsWith("periodo:")) {
-        selectVisita.value = "si";
+      const subModal = document.createElement("div");
+      subModal.className = "terrosa-modal-overlay";
+      subModal.style.zIndex = "1000005";
+
+      const anioDef = obtenerAnioServicioPorDefecto();
+      const opciones = [
+        ...obtenerListaAniosServicio().map(y => {
+          const yStr = String(y);
+          if (y === 2025) {
+            return { id: "2025", titulo: "Año de Servicio 2025", sub: "Hasta 31 de Agosto de 2026" };
+          }
+          return {
+            id: yStr,
+            titulo: `Año de Servicio ${yStr}`,
+            sub: `Septiembre ${y} a Agosto ${y + 1}${yStr === anioDef ? " (Actual)" : ""}`
+          };
+        }),
+        { id: "todos", titulo: "Todos los años", sub: "Mostrar registros de todos los años" }
+      ];
+
+      subModal.innerHTML = `
+        <div class="terrosa-modal-card" style="max-width:320px; padding:20px 18px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h3 style="margin:0; font-size:18px; font-weight:800; color:#0f172a;">Filtrar por Año</h3>
+            <button id="btnCerrarSubModalAnio" class="btn-icon-square">✕</button>
+          </div>
+          <p style="margin:0 0 12px 0; font-size:12.5px; color:#64748b;">Elige el año de servicio:</p>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${opciones.map(op => {
+              const esActivo = (filtroAnioSel === op.id);
+              return `
+                <div class="opcion-anio-hist-item" data-id="${op.id}" style="
+                  display:flex; align-items:center; justify-content:space-between; padding:11px 13px; border-radius:14px; cursor:pointer; background:${esActivo ? 'rgba(37,99,235,0.08)' : '#f8fafc'}; border:1.5px solid ${esActivo ? '#2563eb' : '#e2e8f0'}; transition:all 0.15s ease;
+                ">
+                  <div>
+                    <div style="font-size:14px; font-weight:800; color:${esActivo ? '#1d4ed8' : '#1e293b'};">${op.titulo}</div>
+                    <div style="font-size:11.5px; color:#64748b; margin-top:2px;">${op.sub}</div>
+                  </div>
+                  ${esActivo ? '<span style="font-size:16px; color:#2563eb; font-weight:900;">✓</span>' : ''}
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(subModal);
+      const cerrarSub = () => {
+        window.reproducirSonidoClick("tap");
+        if (document.body.contains(subModal)) document.body.removeChild(subModal);
+      };
+      subModal.querySelector("#btnCerrarSubModalAnio").onclick = cerrarSub;
+      subModal.onclick = (e) => { if (e.target === subModal) cerrarSub(); };
+
+      subModal.querySelectorAll(".opcion-anio-hist-item").forEach(item => {
+        item.onclick = () => {
+          window.reproducirSonidoClick("success");
+          filtroAnioSel = item.dataset.id;
+          visitaFiltroKey = "";
+          visitaFiltroLabel = "";
+          prevAnioAntesVisita = null;
+          prevMesesAntesVisita = null;
+          actualizarEtiquetasFiltrosHistorial();
+          renderizarListaFiltrada();
+          if (document.body.contains(subModal)) document.body.removeChild(subModal);
+        };
+      });
+    }
+
+    // Selector personalizado de Territorio en Historial
+    function abrirSelectorTerritorioHistorial() {
+      window.reproducirSonidoClick("tap");
+      const subModal = document.createElement("div");
+      subModal.className = "terrosa-modal-overlay";
+      subModal.style.zIndex = "1000005";
+
+      const opciones = obtenerOpcionesTerritoriosDisponibles();
+
+      subModal.innerHTML = `
+        <div class="terrosa-modal-card" style="max-width:320px; padding:20px 18px; display:flex; flex-direction:column; max-height:80vh;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-shrink:0;">
+            <h3 style="margin:0; font-size:18px; font-weight:800; color:#0f172a;">Filtrar por Territorio</h3>
+            <button id="btnCerrarSubModalTerr" class="btn-icon-square">✕</button>
+          </div>
+          <input type="text" id="inputBuscarTerrHist" placeholder="Buscar número o Negocios..." autocomplete="off" style="
+            width:100%; padding:8px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:13px; font-weight:600; box-sizing:border-box; outline:none; margin-bottom:10px; font-family:inherit; background:#ffffff; color:#0f172a; flex-shrink:0;
+          "/>
+          <div id="listaTerrHistOpciones" style="overflow-y:auto; flex:1; min-height:0; max-height:280px; display:flex; flex-direction:column; gap:5px; border:1px solid #e2e8f0; border-radius:14px; padding:6px; background:#f8fafc;"></div>
+        </div>
+      `;
+
+      document.body.appendChild(subModal);
+      const cerrarSub = () => {
+        window.reproducirSonidoClick("tap");
+        if (document.body.contains(subModal)) document.body.removeChild(subModal);
+      };
+      subModal.querySelector("#btnCerrarSubModalTerr").onclick = cerrarSub;
+      subModal.onclick = (e) => { if (e.target === subModal) cerrarSub(); };
+
+      const listEl = subModal.querySelector("#listaTerrHistOpciones");
+      const searchEl = subModal.querySelector("#inputBuscarTerrHist");
+
+      function renderOpcionesTerr(filtro = "") {
+        const f = filtro.trim().toLowerCase();
+        listEl.innerHTML = "";
+
+        if (!f || "todos".includes(f)) {
+          const esTodos = !terrFiltroSel;
+          const itemTodos = document.createElement("div");
+          itemTodos.style.cssText = `display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border-radius:10px; cursor:pointer; background:${esTodos ? 'rgba(37,99,235,0.1)' : '#ffffff'}; border:1.5px solid ${esTodos ? '#2563eb' : '#e2e8f0'}; font-weight:800; font-size:13.5px; color:${esTodos ? '#1d4ed8' : '#0f172a'};`;
+          itemTodos.innerHTML = `<span>Todos los territorios</span>${esTodos ? '<span style="color:#2563eb;">✓</span>' : ''}`;
+          itemTodos.onclick = () => {
+            window.reproducirSonidoClick("success");
+            terrFiltroSel = "";
+            actualizarEtiquetasFiltrosHistorial();
+            renderizarListaFiltrada();
+            if (document.body.contains(subModal)) document.body.removeChild(subModal);
+          };
+          listEl.appendChild(itemTodos);
+        }
+
+        const filtradas = opciones.filter(op => !f || op.label.toLowerCase().includes(f) || op.val.toLowerCase().includes(f));
+        if (filtradas.length === 0 && f && !"todos".includes(f)) {
+          listEl.innerHTML = '<div style="padding:16px; text-align:center; font-size:12.5px; color:#94a3b8;">No se encontraron territorios</div>';
+          return;
+        }
+
+        filtradas.forEach(op => {
+          const esAct = String(terrFiltroSel).toLowerCase() === String(op.val).toLowerCase();
+          const row = document.createElement("div");
+          row.style.cssText = `display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border-radius:10px; cursor:pointer; background:${esAct ? 'rgba(37,99,235,0.1)' : '#ffffff'}; border:1px solid ${esAct ? '#93c5fd' : '#e2e8f0'}; font-weight:700; font-size:13.5px; color:${esAct ? '#1d4ed8' : '#1e293b'};`;
+          row.innerHTML = `<span>${op.label}</span>${esAct ? '<span style="color:#2563eb; font-weight:900;">✓</span>' : ''}`;
+          row.onclick = () => {
+            window.reproducirSonidoClick("success");
+            terrFiltroSel = op.val;
+            actualizarEtiquetasFiltrosHistorial();
+            renderizarListaFiltrada();
+            if (document.body.contains(subModal)) document.body.removeChild(subModal);
+          };
+          listEl.appendChild(row);
+        });
       }
-      renderizarListaFiltrada();
-    });
+
+      renderOpcionesTerr();
+      searchEl.addEventListener("input", () => renderOpcionesTerr(searchEl.value));
+    }
+
+    // Selector personalizado de Visita del S.C. en Historial (muestra únicamente visitas registradas)
+    function abrirSelectorVisitaHistorial() {
+      window.reproducirSonidoClick("tap");
+      const repsActuales = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
+        .filter(r => perteneceAVersionActiva(r));
+      const periodos = obtenerPeriodosVisitaSC(repsActuales);
+
+      const subModal = document.createElement("div");
+      subModal.className = "terrosa-modal-overlay";
+      subModal.style.zIndex = "1000005";
+
+      let listaHtml = "";
+      if (periodos.length === 0) {
+        listaHtml = '<div style="text-align:center; padding:24px 12px; font-size:13px; color:#64748b; font-weight:600;">No hay territorios marcados con "Trabajado durante la Visita del S.C." todavía.</div>';
+      } else {
+        listaHtml = periodos.map(pv => {
+          const esAct = visitaFiltroKey === pv.key;
+          return `
+            <div class="opcion-visita-hist-item" data-key="${pv.key}" data-label="${pv.label}" data-anio-srv="${pv.anioSrv}" data-mes="${pv.mes}" style="
+              display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-radius:14px; cursor:pointer; background:${esAct ? 'rgba(37,99,235,0.08)' : '#f8fafc'}; border:1.5px solid ${esAct ? '#2563eb' : '#e2e8f0'}; transition:all 0.15s ease;
+            ">
+              <div style="font-size:14px; font-weight:800; color:${esAct ? '#1d4ed8' : '#1e293b'};">${pv.label} (${pv.count})</div>
+              ${esAct ? '<span style="font-size:16px; color:#2563eb; font-weight:900;">✓</span>' : ''}
+            </div>
+          `;
+        }).join("");
+      }
+
+      subModal.innerHTML = `
+        <div class="terrosa-modal-card" style="max-width:320px; padding:20px 18px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h3 style="margin:0; font-size:18px; font-weight:800; color:#0f172a;">Filtrar por Visita</h3>
+            <button id="btnCerrarSubModalVisita" class="btn-icon-square">✕</button>
+          </div>
+          <p style="margin:0 0 12px 0; font-size:12.5px; color:#64748b;">Selecciona la visita del Superintendente de Circuito:</p>
+          <div style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto;">
+            ${listaHtml}
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(subModal);
+      const cerrarSub = () => {
+        window.reproducirSonidoClick("tap");
+        if (document.body.contains(subModal)) document.body.removeChild(subModal);
+      };
+      subModal.querySelector("#btnCerrarSubModalVisita").onclick = cerrarSub;
+      subModal.onclick = (e) => { if (e.target === subModal) cerrarSub(); };
+
+      subModal.querySelectorAll(".opcion-visita-hist-item").forEach(item => {
+        item.onclick = () => {
+          window.reproducirSonidoClick("success");
+          if (!visitaFiltroKey) {
+            prevAnioAntesVisita = filtroAnioSel;
+            prevMesesAntesVisita = new Set(mesesHistorialSel);
+          }
+          visitaFiltroKey = item.dataset.key;
+          visitaFiltroLabel = item.dataset.label;
+          if (item.dataset.anioSrv) filtroAnioSel = item.dataset.anioSrv;
+          if (item.dataset.mes) mesesHistorialSel = new Set([item.dataset.mes]);
+          actualizarEtiquetasFiltrosHistorial();
+          renderizarListaFiltrada();
+          if (document.body.contains(subModal)) document.body.removeChild(subModal);
+        };
+      });
+    }
+
+    if (btnAnioFiltro) {
+      btnAnioFiltro.onclick = () => abrirSelectorAnioHistorial();
+    }
+
+    if (btnTerrFiltro) {
+      btnTerrFiltro.onclick = () => abrirSelectorTerritorioHistorial();
+    }
+
+    if (btnVisitaFiltro) {
+      btnVisitaFiltro.onclick = (e) => {
+        if (e.target && e.target.closest("#btnQuitarVisitaHistorial")) return;
+        abrirSelectorVisitaHistorial();
+      };
+    }
+
+    if (btnQuitarVisita) {
+      btnQuitarVisita.onclick = (e) => {
+        e.stopPropagation();
+        window.reproducirSonidoClick("tap");
+        visitaFiltroKey = "";
+        visitaFiltroLabel = "";
+        if (prevAnioAntesVisita !== null) {
+          filtroAnioSel = prevAnioAntesVisita;
+          prevAnioAntesVisita = null;
+        }
+        if (prevMesesAntesVisita !== null) {
+          mesesHistorialSel = new Set(prevMesesAntesVisita);
+          prevMesesAntesVisita = null;
+        }
+        actualizarEtiquetasFiltrosHistorial();
+        renderizarListaFiltrada();
+      };
+    }
 
     // Selector de Meses en Historial (1 mes, varios meses o todos)
     function abrirSelectorMesesHistorial(mesesActuales, onAplicar) {
@@ -1830,10 +2165,11 @@
     btnMesesFiltro.onclick = () => {
       abrirSelectorMesesHistorial(mesesHistorialSel, (nuevosMeses) => {
         mesesHistorialSel = nuevosMeses;
-        txtMesLabel.textContent = obtenerTextoBotonMesesHistorial();
-        if (selectVisita && selectVisita.value.startsWith("periodo:")) {
-          selectVisita.value = "si";
-        }
+        visitaFiltroKey = "";
+        visitaFiltroLabel = "";
+        prevAnioAntesVisita = null;
+        prevMesesAntesVisita = null;
+        actualizarEtiquetasFiltrosHistorial();
         renderizarListaFiltrada();
       });
     };
