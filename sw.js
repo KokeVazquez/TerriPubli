@@ -2,7 +2,7 @@
 // === SERVICE WORKER (PWA) ===
 // ==============================================================================================================================
 
-const CACHE_NAME = 'territorios-cache-v91';
+const CACHE_NAME = 'territorios-cache-v92';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const ASSETS_TO_CACHE = [
   './css/styles.css',
   './js/territoriobase.js',
   './js/territoriosData.js',
+  './js/callesData.js',
   './js/territoriosManager.js',
   './js/notas.js',
   './js/capitanManager.js',
@@ -46,6 +47,12 @@ self.addEventListener('install', (event) => {
       );
     }).then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 // Activación: limpiar caches viejos

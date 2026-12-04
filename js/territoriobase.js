@@ -22,7 +22,7 @@ function vincularMenuCuadra(pol, territorioId) {
     }
 
     if (window.filtroSemaforoActivo && typeof window.toggleTerritorioSeleccionadoHoy === 'function') {
-      window.toggleTerritorioSeleccionadoHoy(tId);
+      window.toggleTerritorioSeleccionadoHoy(tId, pol);
       return;
     }
 

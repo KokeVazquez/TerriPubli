@@ -1324,15 +1324,22 @@ window.descargarCopiaCompletaNotas = function () {
     cuadrasNotas: cuadrasNotas
   };
 
-  const str = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(paquete, null, 2));
-  const dl = document.createElement("a");
   const ahora = new Date();
   const fStr = `${ahora.getFullYear()}-${String(ahora.getMonth()+1).padStart(2,'0')}-${String(ahora.getDate()).padStart(2,'0')}`;
-  dl.setAttribute("href", str);
-  dl.setAttribute("download", `terrosa_respaldo_notas_${fStr}.json`);
-  document.body.appendChild(dl);
-  dl.click();
-  dl.remove();
+  const nombreArch = `terrosa_respaldo_notas_${fStr}.json`;
+  const jsonContenido = JSON.stringify(paquete, null, 2);
+
+  if (window.TerRosaAndroid && typeof window.TerRosaAndroid.saveTextFile === "function") {
+    window.TerRosaAndroid.saveTextFile(jsonContenido, nombreArch, "application/json");
+  } else {
+    const str = "data:text/json;charset=utf-8," + encodeURIComponent(jsonContenido);
+    const dl = document.createElement("a");
+    dl.setAttribute("href", str);
+    dl.setAttribute("download", nombreArch);
+    document.body.appendChild(dl);
+    dl.click();
+    dl.remove();
+  }
 
   if (typeof window.reproducirSonidoClick === "function") window.reproducirSonidoClick("success");
   if (typeof window.mostrarToastDiscreto === "function") {

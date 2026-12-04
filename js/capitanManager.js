@@ -1444,14 +1444,6 @@
           </div>
         </div>
 
-        <!-- Buscador Rápido con botón de limpiar -->
-        <div style="position:relative; margin-bottom:10px; flex-shrink:0;">
-          <input type="text" id="buscadorHistorial" placeholder="Buscar territorio, capitán o fecha..." autocomplete="off" style="
-            width:100%; padding:9px 34px 9px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:13.5px; font-weight:600; box-sizing:border-box; outline:none; font-family:inherit; background:#ffffff; color:#0f172a;
-          " />
-          <button type="button" id="btnLimpiarBuscadorHistorial" style="display:none; position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94a3b8; font-size:14px; font-weight:700; cursor:pointer; padding:4px;">✕</button>
-        </div>
-
         <!-- Filtros organizados en 2 bloques (Año + Mes / Territorio + Visita) -->
         <div class="historial-filtros-grid">
           <button type="button" id="btnHistorialAnioFiltro" class="filtro-historial-control" title="Filtrar por año de servicio">
@@ -1487,15 +1479,16 @@
           </button>
         </div>
 
-        <!-- Contador dinámico de resultados -->
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:11.5px; color:#64748b; font-weight:700; padding:0 2px; flex-shrink:0;">
-          <span id="lblContadorHistorial">Cargando registros...</span>
+        <!-- Contador dinámico de resultados y botón limpiar filtros -->
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:11.5px; color:#64748b; font-weight:700; padding:0 2px; flex-shrink:0; gap:8px;">
+          <span id="lblContadorHistorial" style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Cargando registros...</span>
+          <button type="button" id="btnLimpiarFiltrosHistorial" class="btn-limpiar-filtros-hist" title="Quitar filtros activos" style="display:none;">✕ Quitar filtros</button>
         </div>
 
         <!-- Lista de Tarjetas Estéticas con Contenedor Fijo y Scroll Interno -->
         <div id="listaItemsHistorial" style="overflow-y:auto; flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; padding-right:2px;"></div>
 
-        <!-- Indicador inferior de porcentaje trabajado por cuadras -->
+        <!-- Indicador inferior de porcentaje trabajado por cuadras y Ver en mapa -->
         <div class="historial-progreso-footer" id="historialProgresoFooter">
           <div class="historial-progreso-top">
             <span class="historial-progreso-pct" id="txtHistorialPorcentaje">0% trabajado</span>
@@ -1504,6 +1497,10 @@
           <div class="historial-progreso-barra">
             <div class="historial-progreso-relleno" id="barHistorialPorcentaje"></div>
           </div>
+          <button type="button" id="btnHistorialVerEnMapa" class="btn-historial-ver-mapa" title="Ver en el mapa lo trabajado en este periodo">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            <span>Ver en mapa</span>
+          </button>
         </div>
       </div>
     `;
@@ -1531,13 +1528,21 @@
     const caretVisita = modal.querySelector("#caretHistorialVisita");
     const btnQuitarVisita = modal.querySelector("#btnQuitarVisitaHistorial");
 
-    const inputBuscador = modal.querySelector("#buscadorHistorial");
-    const btnLimpiarBusq = modal.querySelector("#btnLimpiarBuscadorHistorial");
+    const btnLimpiarFiltros = modal.querySelector("#btnLimpiarFiltrosHistorial");
+    const btnVerEnMapa = modal.querySelector("#btnHistorialVerEnMapa");
     const lblContador = modal.querySelector("#lblContadorHistorial");
     const cont = modal.querySelector("#listaItemsHistorial");
     const txtPorcentaje = modal.querySelector("#txtHistorialPorcentaje");
     const txtDetalleCuadras = modal.querySelector("#txtHistorialDetalleCuadras");
     const barPorcentaje = modal.querySelector("#barHistorialPorcentaje");
+
+    let ultimosReportesFiltrados = [];
+
+    function hayFiltroHistorialActivo() {
+      const anioDef = obtenerAnioServicioPorDefecto();
+      const mesActivo = mesesHistorialSel.size > 0 && mesesHistorialSel.size < 12;
+      return Boolean(visitaFiltroKey || terrFiltroSel || mesActivo || filtroAnioSel !== anioDef);
+    }
 
     function actualizarEtiquetasFiltrosHistorial() {
       if (txtAnioLabel) txtAnioLabel.textContent = obtenerTextoAnioHistorial();
@@ -1556,6 +1561,10 @@
           if (caretVisita) caretVisita.style.display = "inline";
           if (btnQuitarVisita) btnQuitarVisita.style.display = "none";
         }
+      }
+
+      if (btnLimpiarFiltros) {
+        btnLimpiarFiltros.style.display = hayFiltroHistorialActivo() ? "inline-flex" : "none";
       }
     }
 
@@ -1585,13 +1594,8 @@
       const reportes = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
         .filter(r => perteneceAVersionActiva(r));
 
-      const query = (inputBuscador ? inputBuscador.value : "").trim().toLowerCase();
       const terrFiltro = (terrFiltroSel || "").trim().toLowerCase();
       const filtrarMes = (mesesHistorialSel.size > 0 && mesesHistorialSel.size < 12);
-
-      if (btnLimpiarBusq) {
-        btnLimpiarBusq.style.display = query ? "block" : "none";
-      }
 
       const filtrados = reportes.filter(r => {
         const p = parsearFechaReporte(r.fecha);
@@ -1613,25 +1617,11 @@
           if (`${p.anio}-${p.mes}` !== visitaFiltroKey) return false;
         }
 
-        // Filtro de Búsqueda de Texto
-        if (query) {
-          const cap = String(r.capitan || "").toLowerCase();
-          const com = String(r.comentario || "").toLowerCase();
-          const fechaStr = String(r.fecha || "").toLowerCase();
-          const fechaDisp = (p.fechaDisplay || "").toLowerCase();
-
-          const queryTerrLimpio = query.replace(/^(t|terr|territorio)[-\s]*/i, "").trim();
-          const matchTerrExacto = queryTerrLimpio && (tNumRaw === queryTerrLimpio);
-          const matchTerrTexto = tNumRaw.includes(query) || `territorio ${tNumRaw}`.includes(query) || `t${tNumRaw}`.includes(query);
-          const matchCap = cap.includes(query);
-          const matchCom = com.includes(query);
-          const matchFecha = fechaStr.includes(query) || fechaDisp.includes(query);
-
-          if (!matchTerrExacto && !matchTerrTexto && !matchCap && !matchCom && !matchFecha) return false;
-        }
-
         return true;
       });
+
+      ultimosReportesFiltrados = filtrados;
+      actualizarEtiquetasFiltrosHistorial();
 
       const listaOrdenada = [...filtrados].sort((a, b) => {
         const fa = (parsearFechaReporte(a.fecha).fechaISO) || a.fecha || "";
@@ -1642,7 +1632,7 @@
 
       if (lblContador) {
         const terrUnicos = new Set(listaOrdenada.map(r => String(r.territorioNumero || r.territorioId || "").trim()).filter(Boolean)).size;
-        lblContador.textContent = `Mostrando ${listaOrdenada.length} de ${reportes.length} registros${listaOrdenada.length > 0 ? ` (${terrUnicos} terr.)` : ""}`;
+        lblContador.textContent = `Mostrando ${listaOrdenada.length} de ${reportes.length}${listaOrdenada.length > 0 ? ` (${terrUnicos} terr.)` : ""}`;
       }
 
       // Actualizar indicador inferior de porcentaje trabajado por cuadras
@@ -1758,19 +1748,37 @@
       });
     }
 
-    if (inputBuscador) {
-      inputBuscador.addEventListener("input", () => {
+    if (btnLimpiarFiltros) {
+      btnLimpiarFiltros.onclick = () => {
+        window.reproducirSonidoClick("tap");
+        filtroAnioSel = obtenerAnioServicioPorDefecto();
+        mesesHistorialSel.clear();
+        terrFiltroSel = "";
+        visitaFiltroKey = "";
+        visitaFiltroLabel = "";
+        prevAnioAntesVisita = null;
+        prevMesesAntesVisita = null;
+        actualizarEtiquetasFiltrosHistorial();
         renderizarListaFiltrada();
-      });
+      };
     }
 
-    if (btnLimpiarBusq) {
-      btnLimpiarBusq.addEventListener("click", () => {
+    if (btnVerEnMapa) {
+      btnVerEnMapa.onclick = () => {
         window.reproducirSonidoClick("tap");
-        inputBuscador.value = "";
-        renderizarListaFiltrada();
-        inputBuscador.focus();
-      });
+        const filtrosMapa = {
+          anio: filtroAnioSel,
+          meses: Array.from(mesesHistorialSel),
+          terr: terrFiltroSel,
+          visitaKey: visitaFiltroKey,
+          visitaLabel: visitaFiltroLabel,
+          reportes: ultimosReportesFiltrados
+        };
+        if (document.body.contains(modal)) document.body.removeChild(modal);
+        if (typeof window.aplicarFiltroHistorialEnMapa === "function") {
+          window.aplicarFiltroHistorialEnMapa(filtrosMapa);
+        }
+      };
     }
 
     // Selector personalizado de Año de Servicio en Historial
@@ -3631,8 +3639,12 @@ ${lineas.join("\n")}`;
   let filtroIncompletosActivo = false;
   let filtroSemaforoActivo = false;
   window.filtroSemaforoActivo = false;
+  let modoSemaforo = "territorios"; // "territorios" | "cuadras"
   let territoriosSeleccionadosHoy = new Set();
+  let cuadrasSeleccionadasHoy = new Set();
   let mesesFiltroActivos = new Set();
+  let visitaFiltroMapKey = "";
+  let visitaFiltroMapLabel = "";
 
   function obtenerAnioServicioPorDefecto() {
     const ahora = new Date();
@@ -3698,22 +3710,28 @@ ${lineas.join("\n")}`;
     return str >= inicio && str <= fin;
   }
 
-  // Comprueba si un reporte de territorio cumple con el filtro activo de año y meses
+  // Comprueba si un reporte de territorio cumple con el filtro activo de año, meses y visita
   function reporteCumpleFiltroActivo(rep) {
     if (!rep || !rep.fecha || !perteneceAVersionActiva(rep)) return false;
     const anio = (typeof anioFiltroActivo !== "undefined" && anioFiltroActivo) ? anioFiltroActivo : "2026";
     if (!perteneceAAnioServicio(rep.fecha, anio)) return false;
 
+    const p = parsearFechaReporte(rep.fecha);
     const filtrarPorMes = (typeof mesesFiltroActivos !== "undefined" && mesesFiltroActivos.size > 0 && mesesFiltroActivos.size < 12);
-    if (filtrarPorMes) {
-      const p = parsearFechaReporte(rep.fecha);
-      if (!mesesFiltroActivos.has(p.mes)) return false;
+    if (filtrarPorMes && !mesesFiltroActivos.has(p.mes)) return false;
+
+    if (visitaFiltroMapKey) {
+      if (!esReporteVisitaSC(rep)) return false;
+      if (`${p.anio}-${p.mes}` !== visitaFiltroMapKey) return false;
     }
     return true;
   }
 
-  // Genera texto descriptivo del periodo activo (ej. "Octubre (Año 2026)" o "Año 2026")
+  // Genera texto descriptivo del periodo activo (ej. "Octubre (Año 2026)" o "Visita Nov 2026")
   function obtenerTextoPeriodoFiltro() {
+    if (visitaFiltroMapKey) {
+      return visitaFiltroMapLabel || `Visita ${visitaFiltroMapKey}`;
+    }
     const anio = (typeof anioFiltroActivo !== "undefined" && anioFiltroActivo) ? anioFiltroActivo : "2026";
     const filtrarPorMes = (typeof mesesFiltroActivos !== "undefined" && mesesFiltroActivos.size > 0 && mesesFiltroActivos.size < 12);
     const textoAnio = (anio === "todos") ? "Todos los años" : `Año ${anio}`;
@@ -3941,7 +3959,7 @@ ${lineas.join("\n")}`;
   window.hayFiltroFechaActivo = function () {
     const mesActivo = mesesFiltroActivos.size > 0 && mesesFiltroActivos.size < 12;
     const anioActivo = anioFiltroActivo !== "todos";
-    return mesActivo || anioActivo;
+    return mesActivo || anioActivo || Boolean(visitaFiltroMapKey);
   };
 
   function abrirModalSeleccionarAnio() {
@@ -4008,8 +4026,11 @@ ${lineas.join("\n")}`;
       item.onclick = () => {
         const val = item.dataset.id;
         anioFiltroActivo = val;
+        visitaFiltroMapKey = "";
+        visitaFiltroMapLabel = "";
         localStorage.setItem("terrosa_filtro_anio", anioFiltroActivo);
         actualizarEtiquetaBotonAnio();
+        actualizarEtiquetaBotonMeses();
         window.reproducirSonidoClick("tap");
         window.ejecutarFiltroFecha();
         if (document.body.contains(modal)) document.body.removeChild(modal);
@@ -4149,6 +4170,8 @@ ${lineas.join("\n")}`;
       btn.onclick = (e) => {
         e.stopPropagation();
         const mesElegido = btn.dataset.mes;
+        visitaFiltroMapKey = "";
+        visitaFiltroMapLabel = "";
         mesesFiltroActivos.clear();
         mesesFiltroActivos.add(mesElegido);
         localStorage.setItem("terrosa_filtro_meses", JSON.stringify([mesElegido]));
@@ -4168,6 +4191,8 @@ ${lineas.join("\n")}`;
 
     modal.querySelector("#btnAplicarMeses").onclick = () => {
       window.reproducirSonidoClick("success");
+      visitaFiltroMapKey = "";
+      visitaFiltroMapLabel = "";
       mesesFiltroActivos.clear();
       chks.forEach(c => {
         if (c.checked) mesesFiltroActivos.add(c.value);
@@ -4184,7 +4209,9 @@ ${lineas.join("\n")}`;
     const btnLimpiar = document.getElementById("btnLimpiarFiltroFecha");
     if (!lbl) return;
 
-    if (mesesFiltroActivos.size === 0 || mesesFiltroActivos.size === 12) {
+    if (visitaFiltroMapKey) {
+      lbl.textContent = visitaFiltroMapLabel || "Visita S.C.";
+    } else if (mesesFiltroActivos.size === 0 || mesesFiltroActivos.size === 12) {
       lbl.textContent = "Mes: Todos";
     } else if (mesesFiltroActivos.size === 1) {
       const num = Array.from(mesesFiltroActivos)[0];
@@ -4205,11 +4232,18 @@ ${lineas.join("\n")}`;
     }
   }
 
-  // Función para calcular la antigüedad de trabajo de cada territorio
+  function clasificarAntiguedadDias(dias) {
+    if (dias < 60) return "verde";
+    if (dias < 120) return "amarillo";
+    return "rojo";
+  }
+
+  // Función para calcular la antigüedad de trabajo por territorio completo y por cuadra individual (solo Rojo, Amarillo y Verde)
   function calcularAntiguedadTerritorios() {
     const reportes = JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]");
     const ahora = new Date();
     const mapaUltimaFecha = {};
+    const mapaUltimaFechaCuadra = {};
     const anio = (typeof anioFiltroActivo !== "undefined" && anioFiltroActivo) ? anioFiltroActivo : "2026";
 
     reportes.forEach(rep => {
@@ -4220,63 +4254,88 @@ ${lineas.join("\n")}`;
       const d = parsearFechaReporte(rep.fecha);
       if (!d || !d.fechaISO) return;
       const fechaObj = new Date(d.anio, parseInt(d.mes, 10) - 1, parseInt(d.dia, 10));
+
       if (!mapaUltimaFecha[tId] || fechaObj > mapaUltimaFecha[tId]) {
         mapaUltimaFecha[tId] = fechaObj;
       }
+
+      if (Array.isArray(rep.cuadras)) {
+        const numR = obtenerNumeroTerritorioLimpio(rep.territorioId, rep.territorioNumero);
+        if (!mapaUltimaFechaCuadra[tId]) mapaUltimaFechaCuadra[tId] = {};
+        rep.cuadras.forEach(cId => {
+          obtenerVariantesIdCuadra(cId, numR).forEach(v => {
+            if (!mapaUltimaFechaCuadra[tId][v] || fechaObj > mapaUltimaFechaCuadra[tId][v]) {
+              mapaUltimaFechaCuadra[tId][v] = fechaObj;
+            }
+          });
+        });
+      }
     });
 
-    const resultado = {};
-    let rojoCount = 0;
-    let naranjaCount = 0;
-    let amarilloCount = 0;
-    let verdeCount = 0;
+    const porTerritorio = {};
+    const porCuadra = {};
+    const conteosTerr = { rojo: 0, amarillo: 0, verde: 0 };
+    const conteosCuadras = { rojo: 0, amarillo: 0, verde: 0 };
 
     if (window.todosLosTerritorios && Array.isArray(window.todosLosTerritorios)) {
       window.todosLosTerritorios.forEach(grupo => {
         const tId = grupo._id;
+        const numT = obtenerNumeroTerritorioLimpio(tId, tId);
         const ultimaFecha = mapaUltimaFecha[tId];
-        let dias = 9999;
-        if (ultimaFecha) {
-          dias = Math.floor((ahora - ultimaFecha) / (1000 * 60 * 60 * 24));
-        }
+        const diasT = ultimaFecha ? Math.floor((ahora - ultimaFecha) / (1000 * 60 * 60 * 24)) : 9999;
+        const catT = clasificarAntiguedadDias(diasT);
+        conteosTerr[catT]++;
 
-        let cat = "rojo";
-        if (dias < 60) {
-          cat = "verde";
-          verdeCount++;
-        } else if (dias < 120) {
-          cat = "amarillo";
-          amarilloCount++;
-        } else if (dias < 180) {
-          cat = "naranja";
-          naranjaCount++;
-        } else {
-          cat = "rojo";
-          rojoCount++;
-        }
+        porTerritorio[tId] = { categoria: catT, dias: diasT, fecha: ultimaFecha };
 
-        resultado[tId] = {
-          categoria: cat,
-          dias: dias,
-          fecha: ultimaFecha
-        };
+        const mapaT = mapaUltimaFechaCuadra[tId] || {};
+        if (typeof grupo.getLayers === "function") {
+          grupo.getLayers().forEach(pol => {
+            if (pol._esPredicable === false) return;
+            const vars = obtenerVariantesIdCuadra(pol._id, numT);
+            if (pol._label) obtenerVariantesIdCuadra(pol._label, numT).forEach(v => vars.push(v));
+
+            let ultC = null;
+            vars.forEach(v => {
+              if (mapaT[v] && (!ultC || mapaT[v] > ultC)) ultC = mapaT[v];
+            });
+
+            const diasC = ultC ? Math.floor((ahora - ultC) / (1000 * 60 * 60 * 24)) : 9999;
+            const catC = clasificarAntiguedadDias(diasC);
+            conteosCuadras[catC]++;
+            porCuadra[`${tId}|${pol._id}`] = { categoria: catC, dias: diasC, fecha: ultC };
+          });
+        }
       });
     }
 
     return {
-      porTerritorio: resultado,
-      conteos: { rojo: rojoCount, naranja: naranjaCount, amarillo: amarilloCount, verde: verdeCount }
+      porTerritorio,
+      porCuadra,
+      conteos: (modoSemaforo === "cuadras") ? conteosCuadras : conteosTerr
     };
   }
 
-  window.toggleTerritorioSeleccionadoHoy = function (tId) {
-    const num = String(tId).replace(/\D/g, "") || (String(tId).toLowerCase().includes("negocios") ? "Negocios" : "");
+  window.toggleTerritorioSeleccionadoHoy = function (tId, pol) {
+    const num = String(tId).toLowerCase().includes("negocios")
+      ? "Negocios"
+      : String(tId).replace(/\D/g, "");
     if (!num) return;
 
-    if (territoriosSeleccionadosHoy.has(num)) {
-      territoriosSeleccionadosHoy.delete(num);
+    if (modoSemaforo === "cuadras" && pol && pol._esPredicable !== false) {
+      const cLbl = pol._label ? String(pol._label).trim() : formatearEtiquetaCuadraCorta(pol._id);
+      const key = `${num}|${cLbl}|${pol._id}`;
+      if (cuadrasSeleccionadasHoy.has(key)) {
+        cuadrasSeleccionadasHoy.delete(key);
+      } else {
+        cuadrasSeleccionadasHoy.add(key);
+      }
     } else {
-      territoriosSeleccionadosHoy.add(num);
+      if (territoriosSeleccionadosHoy.has(num)) {
+        territoriosSeleccionadosHoy.delete(num);
+      } else {
+        territoriosSeleccionadosHoy.add(num);
+      }
     }
 
     if (typeof window.reproducirSonidoClick === "function") {
@@ -4293,7 +4352,6 @@ ${lineas.join("\n")}`;
 
     const datos = calcularAntiguedadTerritorios();
     const tagR = document.getElementById("tagConteoRojo");
-    const tagN = document.getElementById("tagConteoNaranja");
     const tagA = document.getElementById("tagConteoAmarillo");
     const tagV = document.getElementById("tagConteoVerde");
 
@@ -4304,36 +4362,61 @@ ${lineas.join("\n")}`;
       tituloSpan.textContent = `Semáforo (${txtAnio})`;
     }
 
-    if (tagR) tagR.textContent = `Rojo: ${datos.conteos.rojo} (>6m)`;
-    if (tagN) tagN.textContent = `Naranja: ${datos.conteos.naranja} (4-6m)`;
+    panel.querySelectorAll(".semaforo-modo-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.modo === modoSemaforo);
+    });
+
+    if (tagR) tagR.textContent = `Rojo: ${datos.conteos.rojo} (>4m)`;
     if (tagA) tagA.textContent = `Amarillo: ${datos.conteos.amarillo} (2-4m)`;
     if (tagV) tagV.textContent = `Verde: ${datos.conteos.verde} (<2m)`;
 
     const contChips = document.getElementById("contenedorChipsHoy");
     if (contChips) {
       contChips.innerHTML = "";
-      if (territoriosSeleccionadosHoy.size === 0) {
-        contChips.innerHTML = '<span class="chip-vacio">Toca territorios para agregar</span>';
-      } else {
-        const sorted = Array.from(territoriosSeleccionadosHoy).sort((a, b) => {
-          const na = parseInt(a, 10);
-          const nb = parseInt(b, 10);
-          if (isNaN(na) || isNaN(nb)) return a.localeCompare(b);
-          return na - nb;
-        });
 
-        sorted.forEach(num => {
-          const chip = document.createElement("span");
-          chip.className = "chip-terr-hoy";
-          chip.innerHTML = `T-${num} <button type="button" data-num="${num}">✕</button>`;
-          chip.querySelector("button").onclick = (e) => {
-            e.stopPropagation();
-            territoriosSeleccionadosHoy.delete(num);
-            actualizarPanelSemaforoHoy();
-            window.ejecutarFiltroFecha();
-          };
-          contChips.appendChild(chip);
-        });
+      if (modoSemaforo === "cuadras") {
+        if (cuadrasSeleccionadasHoy.size === 0) {
+          contChips.innerHTML = '<span class="chip-vacio">Toca cuadras para agregar</span>';
+        } else {
+          const sorted = Array.from(cuadrasSeleccionadasHoy).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+          sorted.forEach(key => {
+            const [num, cLbl] = key.split("|");
+            const chip = document.createElement("span");
+            chip.className = "chip-terr-hoy";
+            chip.innerHTML = `T-${num} C${cLbl} <button type="button" data-key="${escaparTextoSeguro(key)}">✕</button>`;
+            chip.querySelector("button").onclick = (e) => {
+              e.stopPropagation();
+              cuadrasSeleccionadasHoy.delete(key);
+              actualizarPanelSemaforoHoy();
+              window.ejecutarFiltroFecha();
+            };
+            contChips.appendChild(chip);
+          });
+        }
+      } else {
+        if (territoriosSeleccionadosHoy.size === 0) {
+          contChips.innerHTML = '<span class="chip-vacio">Toca territorios para agregar</span>';
+        } else {
+          const sorted = Array.from(territoriosSeleccionadosHoy).sort((a, b) => {
+            const na = parseInt(a, 10);
+            const nb = parseInt(b, 10);
+            if (isNaN(na) || isNaN(nb)) return a.localeCompare(b);
+            return na - nb;
+          });
+
+          sorted.forEach(num => {
+            const chip = document.createElement("span");
+            chip.className = "chip-terr-hoy";
+            chip.innerHTML = `T-${num} <button type="button" data-num="${num}">✕</button>`;
+            chip.querySelector("button").onclick = (e) => {
+              e.stopPropagation();
+              territoriosSeleccionadosHoy.delete(num);
+              actualizarPanelSemaforoHoy();
+              window.ejecutarFiltroFecha();
+            };
+            contChips.appendChild(chip);
+          });
+        }
       }
     }
   }
@@ -4358,7 +4441,7 @@ ${lineas.join("\n")}`;
     const anio = anioFiltroActivo || "2026";
 
     const filtrarPorMes = (mesesFiltroActivos.size > 0 && mesesFiltroActivos.size < 12);
-    const hayFiltro = (filtrarPorMes || anio !== "todos" || filtroIncompletosActivo || filtroSemaforoActivo);
+    const hayFiltro = (filtrarPorMes || anio !== "todos" || filtroIncompletosActivo || filtroSemaforoActivo || Boolean(visitaFiltroMapKey));
     if (btnLimpiar) btnLimpiar.style.display = hayFiltro ? "inline-flex" : "none";
 
     const reportes = JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]");
@@ -4370,6 +4453,10 @@ ${lineas.join("\n")}`;
 
       const p = parsearFechaReporte(rep.fecha);
       if (filtrarPorMes && !mesesFiltroActivos.has(p.mes)) return;
+      if (visitaFiltroMapKey) {
+        if (!esReporteVisitaSC(rep)) return;
+        if (`${p.anio}-${p.mes}` !== visitaFiltroMapKey) return;
+      }
 
       if (Array.isArray(rep.cuadras)) {
         const tIdLimpio = obtenerTerritorioIdLimpio(rep);
@@ -4406,6 +4493,8 @@ ${lineas.join("\n")}`;
       txtIncompletos.textContent = `Pendientes (${territoriosIncompletosCount})`;
     }
 
+    const datosAnt = filtroSemaforoActivo ? calcularAntiguedadTerritorios() : null;
+
     window.todosLosTerritorios.forEach(grupo => {
       const tId = grupo._id;
       const setMatch = cuadrasCoincidentes[tId] || new Set();
@@ -4425,40 +4514,78 @@ ${lineas.join("\n")}`;
 
         const fueHecha = (pol._esPredicable !== false) && setMatch.has(pol._id);
 
-        if (filtroSemaforoActivo) {
-          const datosAnt = calcularAntiguedadTerritorios();
-          const infoT = datosAnt.porTerritorio[tId] || { categoria: "rojo" };
-          const numT = String(tId).replace(/\D/g, "") || (String(tId).toLowerCase().includes("negocios") ? "Negocios" : "");
-          const estaSeleccionadoHoy = territoriosSeleccionadosHoy.has(numT);
+        if (filtroSemaforoActivo && datosAnt) {
+          const numT = String(tId).toLowerCase().includes("negocios")
+            ? "Negocios"
+            : String(tId).replace(/\D/g, "");
 
-          let colorBorde = "#ef4444";
-          let colorFondo = "#fee2e2";
-          let opacidadFondo = 0.78;
+          if (modoSemaforo === "cuadras") {
+            if (pol._esPredicable === false) {
+              pol.setStyle({
+                color: "#cbd5e1",
+                fillColor: "#f1f5f9",
+                fillOpacity: 0.25,
+                weight: 1,
+                dashArray: null
+              });
+              return;
+            }
+            const infoC = datosAnt.porCuadra[`${tId}|${pol._id}`] || { categoria: "rojo" };
+            const cLbl = pol._label ? String(pol._label).trim() : formatearEtiquetaCuadraCorta(pol._id);
+            const estaSelCuadra = cuadrasSeleccionadasHoy.has(`${numT}|${cLbl}|${pol._id}`);
 
-          if (infoT.categoria === "naranja") {
-            colorBorde = "#f97316";
-            colorFondo = "#ffedd5";
-          } else if (infoT.categoria === "amarillo") {
-            colorBorde = "#eab308";
-            colorFondo = "#fef9c3";
-          } else if (infoT.categoria === "verde") {
-            colorBorde = "#22c55e";
-            colorFondo = "#dcfce7";
+            let colorBorde = "#ef4444";
+            let colorFondo = "#fee2e2";
+            let opacidadFondo = 0.78;
+            if (infoC.categoria === "amarillo") {
+              colorBorde = "#eab308";
+              colorFondo = "#fef9c3";
+            } else if (infoC.categoria === "verde") {
+              colorBorde = "#22c55e";
+              colorFondo = "#dcfce7";
+            }
+            if (estaSelCuadra) {
+              colorBorde = "#1d4ed8";
+              colorFondo = "#bfdbfe";
+              opacidadFondo = 0.92;
+            }
+            pol.setStyle({
+              color: estaSelCuadra ? "#1e40af" : colorBorde,
+              fillColor: colorFondo,
+              fillOpacity: opacidadFondo,
+              weight: estaSelCuadra ? 3.5 : 2,
+              dashArray: estaSelCuadra ? "4,4" : null
+            });
+          } else {
+            const infoT = datosAnt.porTerritorio[tId] || { categoria: "rojo" };
+            const estaSeleccionadoHoy = territoriosSeleccionadosHoy.has(numT);
+
+            let colorBorde = "#ef4444";
+            let colorFondo = "#fee2e2";
+            let opacidadFondo = 0.78;
+
+            if (infoT.categoria === "amarillo") {
+              colorBorde = "#eab308";
+              colorFondo = "#fef9c3";
+            } else if (infoT.categoria === "verde") {
+              colorBorde = "#22c55e";
+              colorFondo = "#dcfce7";
+            }
+
+            if (estaSeleccionadoHoy) {
+              colorBorde = "#1d4ed8";
+              colorFondo = "#bfdbfe";
+              opacidadFondo = 0.92;
+            }
+
+            pol.setStyle({
+              color: estaSeleccionadoHoy ? "#1e40af" : colorBorde,
+              fillColor: colorFondo,
+              fillOpacity: opacidadFondo,
+              weight: estaSeleccionadoHoy ? 3.5 : 2,
+              dashArray: estaSeleccionadoHoy ? "4,4" : null
+            });
           }
-
-          if (estaSeleccionadoHoy) {
-            colorBorde = "#1d4ed8";
-            colorFondo = "#bfdbfe";
-            opacidadFondo = 0.92;
-          }
-
-          pol.setStyle({
-            color: estaSeleccionadoHoy ? "#1e40af" : colorBorde,
-            fillColor: colorFondo,
-            fillOpacity: opacidadFondo,
-            weight: estaSeleccionadoHoy ? 3.5 : 2,
-            dashArray: estaSeleccionadoHoy ? "4,4" : null
-          });
         } else if (filtroIncompletosActivo) {
           if (esIncompleto) {
             // Territorio incompleto: destacar cuadras hechas en gris y pendientes en naranja/ámbar
@@ -4509,6 +4636,65 @@ ${lineas.join("\n")}`;
     if (window.territorioActivo && typeof window.mostrarTarjetaInfoCapitan === "function") {
       window.mostrarTarjetaInfoCapitan(window.territorioActivo);
     }
+  };
+
+  window.aplicarFiltroHistorialEnMapa = function (cfg) {
+    if (!cfg) return;
+    if (cfg.anio) {
+      anioFiltroActivo = String(cfg.anio);
+      localStorage.setItem("terrosa_filtro_anio", anioFiltroActivo);
+    }
+    mesesFiltroActivos.clear();
+    if (Array.isArray(cfg.meses)) {
+      cfg.meses.forEach(m => mesesFiltroActivos.add(String(m).padStart(2, "0")));
+    }
+    localStorage.setItem("terrosa_filtro_meses", JSON.stringify(Array.from(mesesFiltroActivos)));
+
+    visitaFiltroMapKey = cfg.visitaKey || "";
+    visitaFiltroMapLabel = cfg.visitaLabel || "";
+
+    // Apagar semáforo o incompletos si estaban encendidos para ver con claridad lo trabajado
+    filtroIncompletosActivo = false;
+    filtroSemaforoActivo = false;
+    window.filtroSemaforoActivo = false;
+    const btnIncomp = document.getElementById("btnFiltroIncompletos");
+    if (btnIncomp) btnIncomp.classList.remove("incompletos-activo");
+    const btnSem = document.getElementById("btnFiltroSemaforo");
+    if (btnSem) btnSem.classList.remove("semaforo-activo");
+    const panelSem = document.getElementById("panelSemaforoHoy");
+    if (panelSem) panelSem.style.display = "none";
+
+    actualizarEtiquetaBotonAnio();
+    actualizarEtiquetaBotonMeses();
+    window.ejecutarFiltroFecha();
+
+    if (cfg.terr && typeof window.seleccionarTerritorioDirecto === "function") {
+      const tTarget = cfg.terr === "negocios" ? "territorionegocios" : `territorio${cfg.terr}`;
+      window.seleccionarTerritorioDirecto(tTarget);
+    } else if (window.map && window.todosLosTerritorios && Array.isArray(cfg.reportes) && cfg.reportes.length > 0) {
+      const idsSet = new Set(cfg.reportes.map(r => obtenerTerritorioIdLimpio(r)));
+      const latlngs = [];
+      window.todosLosTerritorios.forEach(grupo => {
+        if (!idsSet.has(grupo._id)) return;
+        grupo.eachLayer(pol => {
+          if (pol.getLatLngs) {
+            const lls = pol.getLatLngs();
+            const flat = Array.isArray(lls[0]) ? lls.flat(Infinity) : lls;
+            flat.forEach(ll => {
+              if (ll && ll.lat && ll.lng) latlngs.push([ll.lat, ll.lng]);
+            });
+          }
+        });
+      });
+      if (latlngs.length > 0 && typeof L !== "undefined") {
+        window.map.fitBounds(L.latLngBounds(latlngs), { padding: [40, 40], maxZoom: 17 });
+      }
+    }
+
+    const txtDesc = visitaFiltroMapKey
+      ? (visitaFiltroMapLabel || "Visita S.C.")
+      : obtenerTextoPeriodoFiltro();
+    mostrarToastDiscreto(`Mostrando en mapa: ${txtDesc}`);
   };
 
   function inicializarFiltroFechaBarra() {
@@ -4600,6 +4786,20 @@ ${lineas.join("\n")}`;
         };
       }
 
+      const panelSemSwitch = document.getElementById("semaforoModoSwitch");
+      if (panelSemSwitch) {
+        panelSemSwitch.querySelectorAll(".semaforo-modo-btn").forEach(btn => {
+          btn.onclick = () => {
+            const nuevoModo = btn.dataset.modo === "cuadras" ? "cuadras" : "territorios";
+            if (modoSemaforo === nuevoModo) return;
+            window.reproducirSonidoClick("tap");
+            modoSemaforo = nuevoModo;
+            actualizarPanelSemaforoHoy();
+            window.ejecutarFiltroFecha();
+          };
+        });
+      }
+
       const btnCerrarSem = document.getElementById("btnCerrarPanelSemaforo");
       if (btnCerrarSem) {
         btnCerrarSem.onclick = () => {
@@ -4615,6 +4815,46 @@ ${lineas.join("\n")}`;
       const btnCompartirWa = document.getElementById("btnCompartirHoyWhatsApp");
       if (btnCompartirWa) {
         btnCompartirWa.onclick = () => {
+          const formatearTerrBold = (n) => (String(n).toLowerCase() === "negocios" ? "*Territorio Negocios*" : `*Territorio #${n}*`);
+
+          if (modoSemaforo === "cuadras") {
+            if (cuadrasSeleccionadasHoy.size === 0) {
+              mostrarToastDiscreto("Toca cuadras en el mapa para seleccionarlas");
+              return;
+            }
+            const porTerr = new Map();
+            Array.from(cuadrasSeleccionadasHoy).forEach(key => {
+              const [num, cLbl] = key.split("|");
+              if (!porTerr.has(num)) porTerr.set(num, []);
+              porTerr.get(num).push(cLbl);
+            });
+            const numsOrd = Array.from(porTerr.keys()).sort((a, b) => {
+              const na = parseInt(a, 10), nb = parseInt(b, 10);
+              return (isNaN(na) || isNaN(nb)) ? a.localeCompare(b) : na - nb;
+            });
+
+            let texto = "";
+            let urlApp = "";
+            if (numsOrd.length === 1) {
+              const n = numsOrd[0];
+              const cs = porTerr.get(n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+              const txtC = cs.length === 1 ? `Cuadra ${cs[0]}` : `Cuadras ${cs.join(", ")}`;
+              const param = cs.length === 1 ? `?t=${encodeURIComponent(n)}&c=${encodeURIComponent(cs[0])}` : `?terr=${encodeURIComponent(n)}`;
+              urlApp = `https://kokevazquez.github.io/TerriPubli/${param}`;
+              texto = `Buenos días, el territorio asignado para hoy es: ${formatearTerrBold(n)} (${txtC})\n${urlApp}`;
+            } else {
+              const partes = numsOrd.map(n => {
+                const cs = porTerr.get(n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                const txtC = cs.length === 1 ? `Cuadra ${cs[0]}` : `Cuadras ${cs.join(", ")}`;
+                return `${formatearTerrBold(n)} (${txtC})`;
+              });
+              urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${numsOrd.join(",")}`;
+              texto = `Buenos días, los territorios asignados para hoy son: ${partes.join(", ")}\n${urlApp}`;
+            }
+            window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
+            return;
+          }
+
           const arr = Array.from(territoriosSeleccionadosHoy).sort((a, b) => {
             const na = parseInt(a, 10);
             const nb = parseInt(b, 10);
@@ -4627,11 +4867,11 @@ ${lineas.join("\n")}`;
             return;
           }
 
-          const listaStr = arr.join(", ");
           const urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${arr.join(",")}`;
-          const texto = `Territorio para hoy: ${listaStr}\n${urlApp}`;
-          const urlWa = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
-          window.open(urlWa, "_blank");
+          const texto = arr.length === 1
+            ? `Buenos días, el territorio asignado para hoy es: ${formatearTerrBold(arr[0])}\n${urlApp}`
+            : `Buenos días, los territorios asignados para hoy son: ${arr.map(formatearTerrBold).join(", ")}\n${urlApp}`;
+          window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
         };
       }
 
@@ -4640,10 +4880,13 @@ ${lineas.join("\n")}`;
           window.reproducirSonidoClick("tap");
           mesesFiltroActivos.clear();
           localStorage.setItem("terrosa_filtro_meses", JSON.stringify([]));
+          visitaFiltroMapKey = "";
+          visitaFiltroMapLabel = "";
           filtroIncompletosActivo = false;
           filtroSemaforoActivo = false;
           window.filtroSemaforoActivo = false;
           territoriosSeleccionadosHoy.clear();
+          cuadrasSeleccionadasHoy.clear();
           const btnIncomp = document.getElementById("btnFiltroIncompletos");
           if (btnIncomp) btnIncomp.classList.remove("incompletos-activo");
           const btnSem = document.getElementById("btnFiltroSemaforo");

@@ -359,7 +359,12 @@ window.compartirTerritorioLink = async function (territorioId, cuadraLabel) {
 
   const mensajeTexto = `*${nomVisible}${textoCuadra}* (Congregación Rosario)\n\nAbre el mapa directamente aquí:\n${link}`;
 
-  // Intentar compartir con Web Share API nativo (100% compatible con iPhone Safari y Android)
+  // Intentar compartir con Web Share API nativo o puente nativo Android
+  if (window.TerRosaAndroid && typeof window.TerRosaAndroid.shareText === "function") {
+    window.TerRosaAndroid.shareText(`${nomVisible} - Territorios Rosario`, mensajeTexto);
+    return;
+  }
+
   if (navigator.share) {
     try {
       await navigator.share({
@@ -775,19 +780,32 @@ window.comoLlegarACoord = function (destLat, destLng, titulo) {
     return;
   }
   const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const esWebViewAndroid = /; wv\)/i.test(navigator.userAgent) || Boolean(window.TerRosaAndroid);
+
   let url = "";
   if (esIOS) {
-    // Abre Apple Maps en modo caminar con fallback directo
     url = `maps://?daddr=${destLat},${destLng}&dirflg=w`;
+  } else if (esWebViewAndroid) {
+    // En Android WebView usa geo: para abrir la app nativa de Google Maps sin quedarse atrapado en el WebView
+    const lbl = titulo ? `(${encodeURIComponent(titulo)})` : "";
+    url = `geo:${destLat},${destLng}?q=${destLat},${destLng}${lbl}`;
   } else {
-    // Abre Google Maps en modo navegación a pie
     url = `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=walking`;
   }
 
-  // Si en iOS no se abre con el esquema custom, abrir link de Google Maps
-  const win = window.open(url, "_blank");
-  if (!win && esIOS) {
-    window.location.href = `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=walking`;
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    if (!esWebViewAndroid && !esIOS) {
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    }
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { if (a.parentNode) a.parentNode.removeChild(a); }, 500);
+  } catch (e) {
+    window.open(url, "_blank");
   }
 };
 
@@ -855,7 +873,9 @@ window.enfocarMultiplesTerritorios = function (nums) {
   }
 };
 
-// Buscador Discreto de Calles en Territorios
+// Buscador Preciso de Calles, Cruces y Números en la Zona de Territorios
+let _marcadorBusquedaCalle = null;
+
 window.abrirBuscadorCalle = function () {
   const prev = document.getElementById("modalBuscarCalleGlobal");
   if (prev) prev.remove();
@@ -893,19 +913,147 @@ window.abrirBuscadorCalle = function () {
   modal.querySelector("#btnCerrarBuscadorCalle").onclick = cerrar;
   modal.onclick = (e) => { if (e.target === modal) cerrar(); };
 
-  function limpiarNombreCalle(str) {
-    if (!str) return "";
-    return str.replace(/^(?:calle|avenida|ave\.?|privada|priv\.?|pda\.?|general|gen\.?|don|juan|mariano|benito|pedro)\s+/i, "").trim();
+  function normTexto(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
-  async function consultarPhoton(termino) {
-    if (!termino) return [];
-    const tLimpio = limpiarNombreCalle(termino) || termino;
-    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(tLimpio)}&bbox=-106.14,28.57,-106.02,28.65&limit=15`;
+  function quitarPrefijoVia(str) {
+    return normTexto(str).replace(/^(?:calle|c\.|avenida|av\.?|ave\.?|privada|priv\.?|pda\.?|prolongacion|prol\.?|periferico|blvd\.?|bulevar)\s+/i, "").trim();
+  }
+
+  function buscarCallesLocales(query) {
+    const data = window.TERROSA_CALLES_DATA;
+    if (!data || !data.streets) return [];
+    const qNorm = normTexto(query);
+    const qBase = quitarPrefijoVia(query);
+    if (!qNorm) return [];
+
+    const esSoloNumero = /^\d+$/.test(qBase);
+    const matches = [];
+
+    Object.keys(data.streets).forEach(nombre => {
+      const nNorm = normTexto(nombre);
+      const nBase = quitarPrefijoVia(nombre);
+      const esPrivada = /^privada|^pda|^priv\b/i.test(nNorm);
+
+      let score = 999;
+      if (nNorm === qNorm || nNorm === `calle ${qBase}` || nNorm === `avenida ${qBase}`) {
+        score = 1;
+      } else if (nBase === qBase) {
+        score = esPrivada ? 3 : 2;
+      } else if (!esSoloNumero && nBase.startsWith(qBase)) {
+        score = esPrivada ? 5 : 4;
+      } else if (!esSoloNumero && nBase.split(/\s+/).some(w => w.startsWith(qBase))) {
+        score = esPrivada ? 7 : 6;
+      } else if (esSoloNumero && (nBase === `${qBase}a` || nBase.startsWith(`${qBase} `))) {
+        score = 6;
+      } else if (!esSoloNumero && nNorm.includes(qNorm)) {
+        score = 8;
+      }
+
+      if (score < 999) {
+        matches.push({ nombre, segs: data.streets[nombre], score });
+      }
+    });
+
+    matches.sort((a, b) => a.score - b.score || a.nombre.localeCompare(b.nombre));
+    return matches;
+  }
+
+  function puntoMedioSegmento(pts) {
+    if (!pts || pts.length === 0) return null;
+    if (pts.length === 1) return pts[0];
+    const midIdx = Math.floor(pts.length / 2);
+    if (pts.length === 2) {
+      return [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2];
+    }
+    return pts[midIdx];
+  }
+
+  function distMetros(lat1, lon1, lat2, lon2) {
+    if (typeof turf !== "undefined") {
+      return turf.distance(turf.point([lon1, lat1]), turf.point([lon2, lat2])) * 1000;
+    }
+    const dLat = (lat2 - lat1) * 111000;
+    const dLon = (lon2 - lon1) * 111000 * Math.cos(lat1 * Math.PI / 180);
+    return Math.hypot(dLat, dLon);
+  }
+
+  function calcularInterseccionCalles(segsA, segsB) {
+    const cruces = [];
+    let minAprox = { dist: 99999, lat: 0, lon: 0 };
+
+    for (let i = 0; i < segsA.length; i++) {
+      const ptsA = segsA[i];
+      if (!ptsA || ptsA.length < 2) continue;
+      for (let j = 0; j < segsB.length; j++) {
+        const ptsB = segsB[j];
+        if (!ptsB || ptsB.length < 2) continue;
+
+        if (typeof turf !== "undefined") {
+          try {
+            const lineA = turf.lineString(ptsA.map(p => [p[1], p[0]]));
+            const lineB = turf.lineString(ptsB.map(p => [p[1], p[0]]));
+            const inter = turf.lineIntersect(lineA, lineB);
+            if (inter && inter.features && inter.features.length > 0) {
+              inter.features.forEach(f => {
+                cruces.push({ lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], exacto: true });
+              });
+              continue;
+            }
+          } catch (e) {}
+        }
+
+        // Respaldo: punto más cercano entre vértices (para intersecciones en T con ligero gap)
+        for (let a = 0; a < ptsA.length; a++) {
+          for (let b = 0; b < ptsB.length; b++) {
+            const d = distMetros(ptsA[a][0], ptsA[a][1], ptsB[b][0], ptsB[b][1]);
+            if (d < minAprox.dist) {
+              minAprox = { dist: d, lat: (ptsA[a][0] + ptsB[b][0]) / 2, lon: (ptsA[a][1] + ptsB[b][1]) / 2 };
+            }
+          }
+        }
+      }
+    }
+
+    if (cruces.length > 0) return cruces;
+    if (minAprox.dist <= 65) return [{ lat: minAprox.lat, lon: minAprox.lon, exacto: false }];
+    return [];
+  }
+
+  async function consultarArcGisZona(queryStr) {
+    if (!queryStr) return [];
+    const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=${encodeURIComponent(queryStr + ", Chihuahua")}&searchExtent=-106.092,28.598,-106.048,28.624&location=-106.0700,28.6107&maxLocations=5&f=json`;
     try {
       const res = await fetch(url);
       const data = await res.json();
-      return (data && data.features) ? data.features : [];
+      return (data && Array.isArray(data.candidates) ? data.candidates : []).filter(c => {
+        if (!c.location || c.score < 82) return false;
+        const { x: lon, y: lat } = c.location;
+        return lat >= 28.597 && lat <= 28.625 && lon >= -106.093 && lon <= -106.047;
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async function consultarPhotonZona(termino) {
+    if (!termino) return [];
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(termino)}&bbox=-106.092,28.598,-106.048,28.624&lat=28.6107&lon=-106.0700&limit=10`;
+    try {
+      const res = await fetch(url);
+      const data = await res.json();
+      return (data && data.features ? data.features : []).filter(f => {
+        const c = f.geometry && f.geometry.coordinates;
+        if (!c) return false;
+        const [lon, lat] = c;
+        return lat >= 28.597 && lat <= 28.625 && lon >= -106.093 && lon <= -106.047;
+      });
     } catch (e) {
       return [];
     }
@@ -925,136 +1073,198 @@ window.abrirBuscadorCalle = function () {
     timerBusqueda = setTimeout(async () => {
       try {
         let resultados = [];
-        const matchInterseccion = qRaw.match(/^(.+?)\s+(?:y|con|e|esquina|\/|&)\s+(.+)$/i);
-        const matchNumero = qRaw.match(/^(.+?)\s+(\d{1,5})$/i) || qRaw.match(/^(\d{1,5})\s+(.+)$/i);
+        const matchInterseccion = qRaw.match(/^(.+?)\s+(?:y|con|e|esq\.?|esquina|\/|&)\s+(.+)$/i);
+        const matchNumero = qRaw.match(/^(.+?)\s+#?(\d{1,5})$/i) || qRaw.match(/^#?(\d{1,5})\s+(.+)$/i);
 
         if (matchInterseccion) {
-          // --- CASO 1: BÚSQUEDA DE ESQUINA / CRUCE ---
-          let pA = matchInterseccion[1].trim();
-          let pB = matchInterseccion[2].trim();
-          if (/^\d+$/.test(pA)) pA = "Calle " + pA;
-          if (/^\d+$/.test(pB)) pB = "Calle " + pB;
+          // --- CASO 1: ESQUINA / CRUCE EXACTO ---
+          const qA = matchInterseccion[1].trim();
+          const qB = matchInterseccion[2].trim();
+          const callesA = buscarCallesLocales(qA).slice(0, 6);
+          const callesB = buscarCallesLocales(qB).slice(0, 6);
 
-          const [resA, resB] = await Promise.all([consultarPhoton(pA), consultarPhoton(pB)]);
-          let mejoresCruces = [];
+          callesA.forEach(cA => {
+            callesB.forEach(cB => {
+              if (cA.nombre === cB.nombre) return;
+              const cruces = calcularInterseccionCalles(cA.segs, cB.segs);
+              cruces.forEach(pt => {
+                resultados.push({
+                  lat: pt.lat,
+                  lon: pt.lon,
+                  nombre: `${cA.nombre} y ${cB.nombre}`,
+                  subtexto: pt.exacto ? "Esquina exacta" : "Cruce cercano",
+                  prioridad: cA.score + cB.score + (pt.exacto ? 0 : 3)
+                });
+              });
+            });
+          });
+        } else if (matchNumero) {
+          // --- CASO 2: CALLE CON NÚMERO EXTERIOR ---
+          const strCalle = isNaN(Number(matchNumero[1])) ? matchNumero[1].trim() : matchNumero[2].trim();
+          const numStr = isNaN(Number(matchNumero[1])) ? matchNumero[2].trim() : matchNumero[1].trim();
+          const numInt = parseInt(numStr, 10);
 
-          resA.forEach(fa => {
-            const ca = fa.geometry && fa.geometry.coordinates;
-            if (!ca) return;
-            resB.forEach(fb => {
-              const cb = fb.geometry && fb.geometry.coordinates;
-              if (!cb) return;
-              const dKm = (typeof turf !== "undefined")
-                ? turf.distance(turf.point(ca), turf.point(cb))
-                : Math.hypot(ca[0]-cb[0], ca[1]-cb[1]) * 111;
-
-              if (dKm < 0.6) { // cruce cercano a menos de 600m
-                mejoresCruces.push({
-                  lat: (ca[1] + cb[1]) / 2,
-                  lon: (ca[0] + cb[0]) / 2,
-                  distancia: dKm,
-                  nombre: `${matchInterseccion[1].trim()} y ${matchInterseccion[2].trim()}`,
-                  subtexto: "Esquina / Cruce"
+          // 2A. Buscar en direcciones locales exactas
+          const dataLocal = window.TERROSA_CALLES_DATA;
+          if (dataLocal && Array.isArray(dataLocal.addrs)) {
+            const qBase = quitarPrefijoVia(strCalle);
+            dataLocal.addrs.forEach(addr => {
+              if (quitarPrefijoVia(addr.s).includes(qBase) && String(addr.n).startsWith(numStr)) {
+                resultados.push({
+                  lat: addr.c[0],
+                  lon: addr.c[1],
+                  nombre: `${addr.s} #${addr.n}`,
+                  subtexto: "Dirección exacta",
+                  prioridad: 0
                 });
               }
             });
+          }
+
+          // 2B. Buscar número exacto con ArcGIS (interpolación exacta de números en Chihuahua) y Photon
+          const [arcCands, featsNum] = await Promise.all([
+            consultarArcGisZona(`${strCalle} ${numInt}`),
+            consultarPhotonZona(`${strCalle} ${numInt}`)
+          ]);
+
+          arcCands.forEach(c => {
+            resultados.push({
+              lat: c.location.y,
+              lon: c.location.x,
+              nombre: `${c.address.split(",")[0]}`,
+              subtexto: "Dirección exacta",
+              prioridad: 0
+            });
           });
 
-          mejoresCruces.sort((a, b) => a.distancia - b.distancia);
-          resultados = mejoresCruces.slice(0, 3);
-        } else if (matchNumero) {
-          // --- CASO 2: CALLE CON NÚMERO DE CASA ---
-          const strCalle = matchNumero[1].trim();
-          const numInt = parseInt(matchNumero[2], 10);
-          const resCalle = await consultarPhoton(strCalle);
+          featsNum.forEach(f => {
+            const p = f.properties || {};
+            const c = f.geometry.coordinates;
+            if (p.housenumber && String(p.housenumber).startsWith(numStr)) {
+              resultados.push({
+                lat: c[1],
+                lon: c[0],
+                nombre: `${p.street || p.name || strCalle} #${p.housenumber}`,
+                subtexto: "Ubicación OSM",
+                prioridad: 1
+              });
+            }
+          });
 
-          if (numInt >= 100) {
-            // Estimar calle transversal según la numeración de Chihuahua (centenas)
-            const numTransversal = Math.round(numInt / 100);
-            const calleTransversal = "Calle " + numTransversal;
-            const resCrucero = await consultarPhoton(calleTransversal);
-
-            if (resCrucero.length > 0 && resCalle.length > 0) {
-              let mejorPunto = null;
-              let minDist = 999;
-              resCalle.forEach(fc => {
-                const cc = fc.geometry && fc.geometry.coordinates;
-                if (!cc) return;
-                resCrucero.forEach(fx => {
-                  const cx = fx.geometry && fx.geometry.coordinates;
-                  if (!cx) return;
-                  const dKm = (typeof turf !== "undefined")
-                    ? turf.distance(turf.point(cc), turf.point(cx))
-                    : Math.hypot(cc[0]-cx[0], cc[1]-cx[1]) * 111;
-                  if (dKm < minDist) {
-                    minDist = dKm;
-                    mejorPunto = {
-                      lat: cc[1],
-                      lon: cc[0],
-                      distancia: dKm,
-                      nombre: `${strCalle} #${numInt}`,
-                      subtexto: `Aprox. cerca de ${calleTransversal}`
-                    };
-                  }
+          // 2C. Cruce por centenas de Chihuahua usando geometría real local (ej. Méndez 5009 -> Calle 50)
+          const callesPrincipales = buscarCallesLocales(strCalle).slice(0, 4);
+          if (numInt >= 100 && callesPrincipales.length > 0) {
+            const centena = Math.floor(numInt / 100);
+            const candidatosTrans = [String(centena)];
+            if (centena % 2 !== 0) {
+              candidatosTrans.push(String(centena - 1), String(centena + 1));
+            }
+            for (const cNum of candidatosTrans) {
+              const callesCross = buscarCallesLocales(`Calle ${cNum}`).slice(0, 3);
+              let encontroExacto = false;
+              callesPrincipales.forEach(cA => {
+                callesCross.forEach(cB => {
+                  const cruces = calcularInterseccionCalles(cA.segs, cB.segs);
+                  cruces.forEach(pt => {
+                    encontroExacto = true;
+                    resultados.push({
+                      lat: pt.lat,
+                      lon: pt.lon,
+                      nombre: `${cA.nombre} #${numInt}`,
+                      subtexto: `Aprox. a la altura de ${cB.nombre}`,
+                      prioridad: cNum === String(centena) ? 2 : 4
+                    });
+                  });
                 });
               });
-              if (mejorPunto) {
-                resultados.push(mejorPunto);
-              }
+              if (encontroExacto) break;
             }
           }
 
-          // Añadir tramos directos encontrados de esa calle
-          resCalle.forEach(f => {
-            const c = f.geometry && f.geometry.coordinates;
-            if (!c) return;
-            const p = f.properties || {};
-            resultados.push({
-              lat: c[1],
-              lon: c[0],
-              nombre: `${p.name || strCalle} #${numInt}`,
-              subtexto: p.district || p.suburb || "Chihuahua"
+          // 2D. Tramos de la calle en territorio
+          callesPrincipales.forEach(cA => {
+            cA.segs.forEach(seg => {
+              const mid = puntoMedioSegmento(seg);
+              if (mid) {
+                resultados.push({
+                  lat: mid[0],
+                  lon: mid[1],
+                  nombre: `${cA.nombre} (#${numInt})`,
+                  subtexto: "Tramo de la calle en la zona",
+                  prioridad: cA.score + 10
+                });
+              }
             });
           });
         } else {
-          // --- CASO 3: CALLE DIRECTA ---
-          const feats = await consultarPhoton(qRaw);
-          feats.forEach(f => {
-            const c = f.geometry && f.geometry.coordinates;
-            if (!c) return;
-            const p = f.properties || {};
-            resultados.push({
-              lat: c[1],
-              lon: c[0],
-              nombre: p.name || p.street || qRaw,
-              subtexto: p.district || p.suburb || "Chihuahua"
+          // --- CASO 3: CALLE DIRECTA (LOCAL 100% EN LA ZONA) ---
+          const callesLoc = buscarCallesLocales(qRaw).slice(0, 8);
+          callesLoc.forEach(cA => {
+            cA.segs.forEach(seg => {
+              const mid = puntoMedioSegmento(seg);
+              if (mid) {
+                resultados.push({
+                  lat: mid[0],
+                  lon: mid[1],
+                  nombre: cA.nombre,
+                  subtexto: "Calle en la zona",
+                  prioridad: cA.score
+                });
+              }
             });
           });
+
+          // Si no hubo coincidencias de calle local (ej. un lugar/parque/tienda), buscar en Photon en la zona
+          if (resultados.length === 0) {
+            const feats = await consultarPhotonZona(qRaw);
+            feats.forEach(f => {
+              const c = f.geometry.coordinates;
+              const p = f.properties || {};
+              resultados.push({
+                lat: c[1],
+                lon: c[0],
+                nombre: p.name || p.street || qRaw,
+                subtexto: p.street || p.district || "Zona Rosario",
+                prioridad: 10
+              });
+            });
+          }
         }
 
         lista.innerHTML = "";
         if (!resultados || resultados.length === 0) {
-          lista.innerHTML = '<div style="text-align:center; color:#94a3b8; font-size:12.5px; padding:20px 8px;">No se encontraron resultados para esa dirección en la zona.</div>';
+          lista.innerHTML = '<div style="text-align:center; color:#94a3b8; font-size:12.5px; padding:20px 8px;">No se encontraron resultados para esa dirección en los territorios.</div>';
           return;
         }
+
+        // Enriquecer con territorio/cuadra y priorizar resultados dentro del territorio
+        const enriquecidos = resultados
+          .filter(it => !isNaN(it.lat) && !isNaN(it.lon))
+          .map(it => {
+            const match = window.encontrarTerritorioDeCoordenada(it.lat, it.lon);
+            const tId = match ? match.territorioId : null;
+            return { ...it, match, tId };
+          })
+          .sort((a, b) => {
+            const aIn = a.tId ? 0 : 1;
+            const bIn = b.tId ? 0 : 1;
+            if (aIn !== bIn) return aIn - bIn;
+            return (a.prioridad || 0) - (b.prioridad || 0);
+          });
 
         let encontradas = 0;
         const vistos = new Set();
 
-        resultados.forEach(item => {
-          const lat = item.lat;
-          const lon = item.lon;
-          if (isNaN(lat) || isNaN(lon)) return;
-
-          const match = window.encontrarTerritorioDeCoordenada(lat, lon);
-          const tId = match ? match.territorioId : null;
-          const claveUnica = `${tId || 'sin_t'}_${lat.toFixed(3)}_${lon.toFixed(3)}`;
+        enriquecidos.forEach(item => {
+          if (encontradas >= 12) return;
+          const { lat, lon, match, tId } = item;
+          const claveUnica = `${normTexto(item.nombre)}_${tId || 'sin_t'}`;
           if (vistos.has(claveUnica)) return;
           vistos.add(claveUnica);
 
           const nombreVisible = item.nombre;
-          const subVisible = item.subtexto;
           const cuadraTxt = (match && match.label) ? ` • Cuadra ${match.label}` : '';
+          const subVisible = item.subtexto;
 
           const card = document.createElement("div");
           card.className = "item-calle-resultado";
@@ -1074,19 +1284,27 @@ window.abrirBuscadorCalle = function () {
             cerrar();
             if (typeof window.cerrarMenuHamburguesa === "function") window.cerrarMenuHamburguesa();
 
-            map.flyTo([lat, lon], 18.5, { duration: 0.8 });
+            if (_marcadorBusquedaCalle) {
+              try { map.removeLayer(_marcadorBusquedaCalle); } catch (err) {}
+            }
+            _marcadorBusquedaCalle = L.marker([lat, lon]).addTo(map)
+              .bindPopup(`<b>${nombreVisible}</b>${tId ? `<br>${formatearNombreTerritorioCorto(tId)}${cuadraTxt}` : ""}`)
+              .openPopup();
 
             if (tId && typeof window.seleccionarTerritorioDirecto === 'function') {
               window.seleccionarTerritorioDirecto(tId, function () {
+                map.flyTo([lat, lon], 18.5, { duration: 0.7 });
                 if (match && match.label && typeof enfocarCuadraEspecifica === 'function') {
                   enfocarCuadraEspecifica(tId, match.label);
                 }
               });
+            } else {
+              map.flyTo([lat, lon], 18.5, { duration: 0.7 });
             }
 
             if (typeof window.mostrarToastDiscreto === "function") {
               const terrTxt = tId ? ' en ' + formatearNombreTerritorioCorto(tId) + cuadraTxt : '';
-              window.mostrarToastDiscreto(`Mostrando ${nombreVisible}${terrTxt}`);
+              window.mostrarToastDiscreto(`${nombreVisible}${terrTxt}`);
             }
           };
 
@@ -1100,7 +1318,7 @@ window.abrirBuscadorCalle = function () {
       } catch (err) {
         lista.innerHTML = '<div style="text-align:center; color:#ef4444; font-size:12.5px; padding:20px 8px;">Error al buscar la dirección.</div>';
       }
-    }, 350);
+    }, 220);
   };
 
   setTimeout(() => input.focus(), 80);
@@ -1562,6 +1780,35 @@ window.confirmarResetLocal = function () {
       }
     });
   }
+};
+
+// Manejador del botón Atrás de Android para cerrar modales/menús antes de salir
+window.__terrosaOnBack = function () {
+  const modalPreview = document.getElementById("modalPreviewImgS12");
+  if (modalPreview) { modalPreview.remove(); return true; }
+
+  const modalesTop = document.querySelectorAll(".s12-modal-overlay, .terrosa-modal-overlay");
+  if (modalesTop.length > 0) {
+    modalesTop[modalesTop.length - 1].remove();
+    return true;
+  }
+
+  const buscarCalle = document.getElementById("modalBuscarCalleGlobal");
+  if (buscarCalle) { buscarCalle.remove(); return true; }
+
+  const menuCtx = document.getElementById("menuContextual");
+  if (menuCtx && menuCtx.style.display !== "none") {
+    menuCtx.style.display = "none";
+    return true;
+  }
+
+  const menuPanel = document.getElementById("menu-panel");
+  if (menuPanel && menuPanel.classList.contains("show")) {
+    menuPanel.classList.remove("show");
+    return true;
+  }
+
+  return false;
 };
 
 // ==============================================================================================================================
