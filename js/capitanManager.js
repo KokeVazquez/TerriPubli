@@ -3769,17 +3769,20 @@ ${lineas.join("\n")}`;
     const numTLimpio = match ? match[1] : (tId.toLowerCase().includes("negocios") ? "Negocios" : tId);
     const tituloTerr = match ? `Territorio ${numTLimpio}` : (tId.toLowerCase().includes("negocios") ? "Negocios" : tId);
 
-    // Contar cuadras predicables en este grupo
-    let totalCuadras = 0;
-    const capasPredicables = [];
+    // Contar cuadras predicables únicas en este grupo (evita duplicar cuadras divididas en varios polígonos)
+    const capasPredicablesMap = new Map();
     if (typeof grupo.getLayers === "function") {
       grupo.getLayers().forEach(p => {
         if (p._esPredicable !== false) {
-          totalCuadras++;
-          capasPredicables.push(p);
+          const key = String(p._id || p._label || Math.random());
+          if (!capasPredicablesMap.has(key)) {
+            capasPredicablesMap.set(key, p);
+          }
         }
       });
     }
+    const capasPredicables = Array.from(capasPredicablesMap.values());
+    const totalCuadras = capasPredicables.length;
 
     // Obtener reportes guardados
     const reportes = JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]");
@@ -4446,6 +4449,7 @@ ${lineas.join("\n")}`;
 
     const reportes = JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]");
     const cuadrasCoincidentes = {};
+    const reportesPorTerr = {};
 
     reportes.forEach(rep => {
       if (!rep.fecha || !perteneceAVersionActiva(rep)) return;
@@ -4465,27 +4469,52 @@ ${lineas.join("\n")}`;
         rep.cuadras.forEach(cId => {
           obtenerVariantesIdCuadra(cId, numR).forEach(v => cuadrasCoincidentes[tIdLimpio].add(v));
         });
+        if (!reportesPorTerr[tIdLimpio]) reportesPorTerr[tIdLimpio] = [];
+        reportesPorTerr[tIdLimpio].push(rep);
       }
     });
 
+    // Evaluar "Pendientes" según el ÚLTIMO ciclo de trabajo (si se completó en sept y se reinició inconcluso en nov, sí es pendiente)
     let territoriosIncompletosCount = 0;
+    const estadoPendientesPorTerr = {};
 
     window.todosLosTerritorios.forEach(grupo => {
       const tId = grupo._id;
-      const setMatch = cuadrasCoincidentes[tId] || new Set();
-
-      // Contar cuadras totales y hechas para detectar incompletos
-      let totalPredicables = 0;
-      let hechas = 0;
+      const numT = obtenerNumeroTerritorioLimpio(tId, tId);
+      const predUnicas = new Set();
       grupo.eachLayer(pol => {
         if (pol._esPredicable !== false) {
-          totalPredicables++;
-          if (setMatch.has(pol._id)) hechas++;
+          predUnicas.add(String(pol._id || pol._label || ""));
+        }
+      });
+      const totalPredicables = predUnicas.size;
+
+      const repsT = (reportesPorTerr[tId] || []).slice().sort((a, b) => {
+        const fa = parsearFechaReporte(a.fecha).fechaISO || String(a.fecha || "");
+        const fb = parsearFechaReporte(b.fecha).fechaISO || String(b.fecha || "");
+        return fa.localeCompare(fb);
+      });
+
+      let cicloCortos = new Set();
+      repsT.forEach(rep => {
+        (rep.cuadras || []).forEach(cId => {
+          const corto = aCodigoCortoCuadra(cId, numT);
+          if (corto) cicloCortos.add(corto);
+        });
+        if (totalPredicables > 0 && cicloCortos.size >= totalPredicables) {
+          cicloCortos = new Set();
         }
       });
 
-      const esIncompleto = (totalPredicables > 0 && hechas > 0 && hechas < totalPredicables);
-      if (esIncompleto) territoriosIncompletosCount++;
+      const esIncompleto = (totalPredicables > 0 && cicloCortos.size > 0 && cicloCortos.size < totalPredicables);
+      const hechasCicloSet = new Set();
+      if (esIncompleto) {
+        territoriosIncompletosCount++;
+        cicloCortos.forEach(cCorto => {
+          obtenerVariantesIdCuadra(cCorto, numT).forEach(v => hechasCicloSet.add(v));
+        });
+      }
+      estadoPendientesPorTerr[tId] = { esIncompleto, hechasCicloSet };
     });
 
     const txtIncompletos = document.getElementById("txtFiltroIncompletosLabel");
@@ -4498,16 +4527,8 @@ ${lineas.join("\n")}`;
     window.todosLosTerritorios.forEach(grupo => {
       const tId = grupo._id;
       const setMatch = cuadrasCoincidentes[tId] || new Set();
-
-      let totalPredicables = 0;
-      let hechas = 0;
-      grupo.eachLayer(pol => {
-        if (pol._esPredicable !== false) {
-          totalPredicables++;
-          if (setMatch.has(pol._id)) hechas++;
-        }
-      });
-      const esIncompleto = (totalPredicables > 0 && hechas > 0 && hechas < totalPredicables);
+      const infoPend = estadoPendientesPorTerr[tId] || { esIncompleto: false, hechasCicloSet: new Set() };
+      const esIncompleto = infoPend.esIncompleto;
 
       grupo.eachLayer(pol => {
         if (!pol._originalStyle) return;
@@ -4588,20 +4609,28 @@ ${lineas.join("\n")}`;
           }
         } else if (filtroIncompletosActivo) {
           if (esIncompleto) {
-            // Territorio incompleto: destacar cuadras hechas en gris y pendientes en naranja/ámbar
-            if (fueHecha) {
+            const hechaEnCiclo = (pol._esPredicable !== false) && infoPend.hechasCicloSet.has(pol._id);
+            // Territorio incompleto en su último ciclo: hechas en gris y pendientes en ámbar
+            if (hechaEnCiclo) {
               pol.setStyle({
                 color: "#334155",
                 fillColor: "#64748b",
                 fillOpacity: 0.85,
                 weight: 2
               });
-            } else {
+            } else if (pol._esPredicable !== false) {
               pol.setStyle({
                 color: "#d97706",
                 fillColor: "#fef3c7",
                 fillOpacity: 0.82,
                 weight: 2.5
+              });
+            } else {
+              pol.setStyle({
+                color: "#cbd5e1",
+                fillColor: "#f1f5f9",
+                fillOpacity: 0.2,
+                weight: 1
               });
             }
           } else {
@@ -5004,7 +5033,7 @@ ${lineas.join("\n")}`;
     "31": 3, "32": 4, "33": 4, "34": 4, "35": 4, "36": 3, "37": 5, "38": 3, "39": 4, "40": 7,
     "41": 6, "42": 4, "43": 4, "44": 5, "45": 5, "46": 4, "47": 3, "48": 5, "49": 5, "50": 7,
     "51": 4, "52": 4, "53": 3, "54": 3, "55": 3, "56": 5, "57": 6, "58": 8, "59": 6, "60": 6,
-    "61": 5, "62": 6, "63": 6, "64": 4, "65": 4, "66": 5, "67": 4, "68": 4, "69": 4, "70": 4,
+    "61": 5, "62": 4, "63": 6, "64": 4, "65": 4, "66": 5, "67": 4, "68": 4, "69": 4, "70": 4,
     "71": 4, "72": 6, "73": 4, "74": 4, "75": 4, "76": 4, "77": 6, "78": 6, "79": 8, "80": 8,
     "81": 6, "82": 7, "83": 8, "84": 8
   };
@@ -6052,9 +6081,15 @@ ${lineas.join("\n")}`;
       const badgeNumero = modal.querySelector("#s12BadgeNumero");
       if (badgeNumero) badgeNumero.textContent = esNegocios ? "NEGOCIOS" : numTLimpio;
 
-      // 2. Extraer polígonos y contar cuadras predicables
+      // 2. Extraer polígonos y contar cuadras predicables únicas
       const { poligonos } = obtenerPoligonosTerritorio(numTLimpio);
-      const totalPred = poligonos.filter(p => p.esPredicable).length;
+      const predUnicas = new Set();
+      poligonos.forEach(p => {
+        if (p.esPredicable) {
+          predUnicas.add(String(p.id || p.label || ""));
+        }
+      });
+      const totalPred = predUnicas.size;
       const totalCuadrasVal = totalPred || poligonos.length || 0;
       estadoActualS12.poligonos = poligonos;
       estadoActualS12.totalCuadras = totalCuadrasVal;
