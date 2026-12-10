@@ -1394,10 +1394,16 @@
     const todosReportes = sanitizarReportesAcumulados(deduplicarListaReportes(JSON.parse(localStorage.getItem("terrosa_reportes_pendientes") || "[]")))
       .filter(r => perteneceAVersionActiva(r));
 
-    // Heredar filtro activo del mapa principal
+    // Heredar filtro activo del mapa principal (incluido territorio enfocado si hay uno)
     let filtroAnioSel = anioFiltroActivo || "2026";
     let mesesHistorialSel = new Set(mesesFiltroActivos);
     let terrFiltroSel = "";
+    if (window.territorioActivo && window.territorioActivo._id) {
+      const idAct = String(window.territorioActivo._id).toLowerCase();
+      terrFiltroSel = idAct.includes("negocio")
+        ? "negocios"
+        : String(obtenerNumeroTerritorioLimpio(window.territorioActivo._id, window.territorioActivo._id));
+    }
     let visitaFiltroKey = "";
     let visitaFiltroLabel = "";
     let prevAnioAntesVisita = null;

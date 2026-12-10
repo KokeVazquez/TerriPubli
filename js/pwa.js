@@ -3,7 +3,7 @@
 // ==============================================================================================================================
 
 (function () {
-  const APP_VERSION_ACTUAL = "v94";
+  const APP_VERSION_ACTUAL = "v95";
 
   function mostrarBannerActualizacion(onActualizar) {
     if (document.getElementById("bannerNuevaVersionTerRosa")) return;
