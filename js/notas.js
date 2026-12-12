@@ -3,8 +3,40 @@
 // === Módulo completo de Revisitas personales, historial de visitas, proximidad GPS y notas ===
 // ==============================================================================================================================
 
-let notasMostradas = true;
+let notasMostradas = localStorage.getItem("terrosa_notas_visibles") !== "false";
 const KEY_REVISITAS = "terrosa_revisitas_data";
+const KEY_CASAS_MARCADAS = "terrosa_casas_marcadas";
+
+window.getNotasMostradas = function () {
+  return notasMostradas;
+};
+
+window.toggleVisibilidadNotasMapa = function () {
+  notasMostradas = !notasMostradas;
+  localStorage.setItem("terrosa_notas_visibles", notasMostradas);
+  if (typeof window.refrescarIndicadoresNotas === "function") {
+    window.refrescarIndicadoresNotas();
+  }
+  if (typeof window.mostrarToastDiscreto === "function") {
+    window.mostrarToastDiscreto(notasMostradas ? "Notas visibles en el mapa" : "Notas ocultadas del mapa");
+  }
+};
+
+window.obtenerCasasMarcadas = function () {
+  try {
+    const raw = localStorage.getItem(KEY_CASAS_MARCADAS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+function guardarCasasMarcadas(lista) {
+  try {
+    localStorage.setItem(KEY_CASAS_MARCADAS, JSON.stringify(lista || []));
+  } catch (e) {}
+}
 
 // --------------------------------------------------------------------------------------
 // Sistema Centralizado de Notificaciones Toasts y Modales de Confirmación
@@ -132,6 +164,39 @@ window.refrescarIndicadoresNotas = function () {
     });
     window.indicadoresNotas = [];
   }
+  if (window.indicadoresCasasMarcadas && window.indicadoresCasasMarcadas.length > 0) {
+    window.indicadoresCasasMarcadas.forEach(m => {
+      try { map.removeLayer(m); } catch (e) {}
+    });
+  }
+  window.indicadoresCasasMarcadas = [];
+
+  // Casas marcadas (✕) siempre visibles en el mapa para evitar visitarlas
+  const casasMarcadas = window.obtenerCasasMarcadas();
+  casasMarcadas.forEach(casa => {
+    if (typeof casa.lat !== "number" || typeof casa.lng !== "number" || isNaN(casa.lat) || isNaN(casa.lng)) return;
+    try {
+      const markerX = L.marker([casa.lat, casa.lng], {
+        interactive: true,
+        zIndexOffset: 650,
+        icon: L.divIcon({
+          className: "indicador-casa-marcada",
+          html: `<div title="Casa marcada" style="background:#fef2f2; border:2px solid #dc2626; border-radius:50%; width:24px; height:24px; display:flex; align-items:center; justify-content:center; box-shadow:0 3px 8px rgba(220,38,38,0.32); cursor:pointer; color:#dc2626; font-weight:900; font-size:14px; line-height:1;">✕</div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        })
+      }).addTo(map);
+
+      markerX.on("click", (e) => {
+        if (e && e.originalEvent) e.originalEvent.stopPropagation();
+        if (typeof window.mostrarDetalleCasaMarcada === "function") {
+          window.mostrarDetalleCasaMarcada(casa.id);
+        }
+      });
+
+      window.indicadoresCasasMarcadas.push(markerX);
+    } catch (e) {}
+  });
 
   if (!notasMostradas) return;
 
@@ -1294,6 +1359,7 @@ function inicializarEventosNotas() {
 // --------------------------------------------------------------------------------------
 window.descargarCopiaCompletaNotas = function () {
   const revisitas = window.obtenerRevisitasLocales() || [];
+  const casasMarcadas = window.obtenerCasasMarcadas() || [];
   const cuadrasNotas = {};
   let totalNotasCuadras = 0;
 
@@ -1309,7 +1375,7 @@ window.descargarCopiaCompletaNotas = function () {
     }
   });
 
-  if (revisitas.length === 0 && totalNotasCuadras === 0) {
+  if (revisitas.length === 0 && totalNotasCuadras === 0 && casasMarcadas.length === 0) {
     if (typeof window.mostrarToastDiscreto === "function") {
       window.mostrarToastDiscreto("No tienes notas ni revisitas guardadas para respaldar");
     }
@@ -1318,10 +1384,11 @@ window.descargarCopiaCompletaNotas = function () {
 
   const paquete = {
     app: "TerRosa",
-    version: 2,
+    version: 3,
     fecha: new Date().toISOString(),
     revisitas: revisitas,
-    cuadrasNotas: cuadrasNotas
+    cuadrasNotas: cuadrasNotas,
+    casasMarcadas: casasMarcadas
   };
 
   const ahora = new Date();
@@ -1386,6 +1453,16 @@ window.restaurarCopiaCompletaNotas = function (file) {
         });
       }
 
+      // 3. Restaurar casas marcadas
+      if (data && Array.isArray(data.casasMarcadas) && data.casasMarcadas.length > 0) {
+        const actualesCm = window.obtenerCasasMarcadas() || [];
+        const mapaCm = new Map(actualesCm.map(c => [c.id, c]));
+        data.casasMarcadas.forEach(c => {
+          if (c && c.id) mapaCm.set(c.id, c);
+        });
+        guardarCasasMarcadas(Array.from(mapaCm.values()));
+      }
+
       if (typeof window.refrescarIndicadoresNotas === "function") {
         window.refrescarIndicadoresNotas();
       }
@@ -1402,4 +1479,203 @@ window.restaurarCopiaCompletaNotas = function (file) {
     }
   };
   reader.readAsText(file);
+};
+
+
+// --------------------------------------------------------------------------------------
+// Casas Marcadas (No volver a visitar) - Marcador ✕ en el mapa
+// --------------------------------------------------------------------------------------
+window.abrirModalCasaMarcadaMenu = function () {
+  const menu = document.getElementById("menuContextual");
+  const tId = menu ? (menu.getAttribute("data-territorio-id") || "") : "";
+  const cId = menu ? (menu.getAttribute("data-cuadra-id") || "") : "";
+  const titulo = menu ? (menu.getAttribute("data-titulo") || "Cuadra") : "Cuadra";
+  const lat = parseFloat(menu ? (menu.getAttribute("data-tap-lat") || menu.getAttribute("data-lat") || "0") : "0");
+  const lng = parseFloat(menu ? (menu.getAttribute("data-tap-lng") || menu.getAttribute("data-lng") || "0") : "0");
+  if (typeof window.ocultarMenu === "function") window.ocultarMenu(true);
+  window.abrirModalCasaMarcada(tId, cId, titulo, lat, lng);
+};
+
+window.abrirModalCasaMarcada = function (territorioId, cuadraId, titulo, lat, lng) {
+  const prev = document.getElementById("modalCasaMarcada");
+  if (prev) prev.remove();
+
+  const modalFondo = document.createElement("div");
+  modalFondo.id = "modalCasaMarcada";
+  modalFondo.className = "terrosa-modal-overlay";
+  modalFondo.style.zIndex = "1000004";
+
+  modalFondo.innerHTML = `
+    <div class="terrosa-modal-card" style="max-width:345px; padding:22px 20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="width:24px; height:24px; border-radius:50%; background:#fef2f2; border:2px solid #dc2626; color:#dc2626; font-weight:900; font-size:13px; display:inline-flex; align-items:center; justify-content:center;">✕</span>
+          <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a;">Casa marcada</h3>
+        </div>
+        <button id="cerrarModalCasaMarcadaX" class="btn-icon-square">✕</button>
+      </div>
+      <div style="font-size:12.5px; color:#64748b; margin-bottom:10px; font-weight:600;">${escaparTexto(titulo)}</div>
+      <textarea id="inputCasaMarcadaDetalle" rows="3" placeholder="Ej. Casa azul #123, pidió no volver..." style="
+        width: 100%;
+        padding: 11px 14px;
+        border-radius: 14px;
+        border: 1.5px solid #cbd5e1;
+        background: #f8fafc;
+        color: #0f172a;
+        font-family: inherit;
+        font-size: 14px;
+        margin-bottom: 14px;
+        resize: none;
+        box-sizing: border-box;
+        outline: none;
+      "></textarea>
+      <div style="display:flex; gap:8px;">
+        <button id="cancelarCasaMarcada" style="
+          flex:1;
+          background: #f1f5f9;
+          border: none;
+          border-radius: 12px;
+          color: #475569;
+          font-weight: 700;
+          padding: 11px 15px;
+          font-size: 13.5px;
+          cursor: pointer;
+        ">Cancelar</button>
+        <button id="guardarCasaMarcada" style="
+          flex:1;
+          background: linear-gradient(135deg, #dc2626, #b91c1c);
+          border: none;
+          border-radius: 12px;
+          color: white;
+          font-weight: 800;
+          padding: 11px 15px;
+          font-size: 13.5px;
+          cursor: pointer;
+          box-shadow: 0 3px 10px rgba(220,38,38,0.3);
+        ">Marcar (✕)</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modalFondo);
+
+  const cerrar = () => {
+    if (document.body.contains(modalFondo)) document.body.removeChild(modalFondo);
+  };
+
+  modalFondo.querySelector("#cancelarCasaMarcada").onclick = cerrar;
+  modalFondo.querySelector("#cerrarModalCasaMarcadaX").onclick = cerrar;
+
+  const input = modalFondo.querySelector("#inputCasaMarcadaDetalle");
+  setTimeout(() => input.focus(), 80);
+
+  modalFondo.querySelector("#guardarCasaMarcada").onclick = () => {
+    const detalle = input.value.trim() || "No visitar";
+    const lista = window.obtenerCasasMarcadas();
+    lista.push({
+      id: "cm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      territorioId: territorioId || "",
+      cuadraId: cuadraId || "",
+      titulo: titulo || "Casa marcada",
+      lat: Number(lat) || 0,
+      lng: Number(lng) || 0,
+      detalle: detalle,
+      fecha: new Date().toISOString()
+    });
+    guardarCasasMarcadas(lista);
+    cerrar();
+    if (typeof window.refrescarIndicadoresNotas === "function") {
+      window.refrescarIndicadoresNotas();
+    }
+    if (typeof window.reproducirSonidoClick === "function") {
+      window.reproducirSonidoClick("success");
+    }
+    if (typeof window.mostrarToastDiscreto === "function") {
+      window.mostrarToastDiscreto("Casa marcada en el mapa");
+    }
+  };
+};
+
+window.mostrarDetalleCasaMarcada = function (casaId) {
+  const lista = window.obtenerCasasMarcadas();
+  const casa = lista.find(c => c.id === casaId);
+  if (!casa) return;
+
+  const prev = document.getElementById("modalDetalleCasaMarcada");
+  if (prev) prev.remove();
+
+  let fechaTexto = "";
+  try {
+    const f = new Date(casa.fecha);
+    if (!isNaN(f.getTime())) {
+      fechaTexto = f.toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" });
+    }
+  } catch (e) {}
+
+  const modalFondo = document.createElement("div");
+  modalFondo.id = "modalDetalleCasaMarcada";
+  modalFondo.className = "terrosa-modal-overlay";
+  modalFondo.style.zIndex = "1000004";
+
+  modalFondo.innerHTML = `
+    <div class="terrosa-modal-card" style="max-width:340px; padding:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="width:24px; height:24px; border-radius:50%; background:#fef2f2; border:2px solid #dc2626; color:#dc2626; font-weight:900; font-size:13px; display:inline-flex; align-items:center; justify-content:center;">✕</span>
+          <h3 style="margin:0; font-size:16.5px; font-weight:800; color:#dc2626;">Casa marcada</h3>
+        </div>
+        <button id="cerrarDetalleCasaMarcadaX" class="btn-icon-square">✕</button>
+      </div>
+      <div style="font-size:12.5px; color:#64748b; font-weight:600; margin-bottom:8px;">
+        ${escaparTexto(casa.titulo || "")}${fechaTexto ? ` · ${escaparTexto(fechaTexto)}` : ""}
+      </div>
+      <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:12px; padding:12px; color:#7f1d1d; font-size:14px; font-weight:600; margin-bottom:14px; word-break:break-word;">
+        ${escaparTexto(casa.detalle || "No visitar")}
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="btnQuitarCasaMarcada" style="
+          flex:1;
+          background:#fee2e2;
+          border:none;
+          border-radius:12px;
+          color:#dc2626;
+          font-weight:700;
+          padding:11px 14px;
+          font-size:13.5px;
+          cursor:pointer;
+        ">Quitar marca</button>
+        <button id="btnCerrarDetalleCasaMarcada" style="
+          flex:1;
+          background:#f1f5f9;
+          border:none;
+          border-radius:12px;
+          color:#334155;
+          font-weight:700;
+          padding:11px 14px;
+          font-size:13.5px;
+          cursor:pointer;
+        ">Cerrar</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modalFondo);
+
+  const cerrar = () => {
+    if (document.body.contains(modalFondo)) document.body.removeChild(modalFondo);
+  };
+
+  modalFondo.querySelector("#cerrarDetalleCasaMarcadaX").onclick = cerrar;
+  modalFondo.querySelector("#btnCerrarDetalleCasaMarcada").onclick = cerrar;
+  modalFondo.querySelector("#btnQuitarCasaMarcada").onclick = () => {
+    const nueva = window.obtenerCasasMarcadas().filter(c => c.id !== casaId);
+    guardarCasasMarcadas(nueva);
+    cerrar();
+    if (typeof window.refrescarIndicadoresNotas === "function") {
+      window.refrescarIndicadoresNotas();
+    }
+    if (typeof window.mostrarToastDiscreto === "function") {
+      window.mostrarToastDiscreto("Casa marcada eliminada");
+    }
+  };
 };

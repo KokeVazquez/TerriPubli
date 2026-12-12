@@ -632,7 +632,7 @@ function closeAllCustomSelects(exception = null) {
 let marcadorUbicacion = null;
 let circuloPrecision = null;
 let seguimientoActivo = false;
-let ahorroBateriaGps = localStorage.getItem("terrosa_ahorro_bateria_gps") !== "false";
+const ahorroBateriaGps = true;
 let watchId = null;
 window.userCurrentLocation = null;
 
@@ -1614,32 +1614,21 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    const btnBuscarCalle = document.getElementById('btnMenuBuscarCalle');
-    if (btnBuscarCalle) {
-      btnBuscarCalle.addEventListener('click', (e) => {
-        cerrarMenu();
-        if (typeof window.abrirBuscadorCalle === 'function') window.abrirBuscadorCalle();
-        e.stopPropagation();
-      });
-    }
-
-    const btnToggleAhorro = document.getElementById('btnMenuToggleAhorroGps');
-    const txtAhorro = document.getElementById('txtEstadoAhorroGps');
-    if (txtAhorro) {
-      txtAhorro.textContent = ahorroBateriaGps ? "Activado" : "Desactivado";
-      txtAhorro.style.color = ahorroBateriaGps ? "#16a34a" : "#64748b";
-    }
-    if (btnToggleAhorro) {
-      btnToggleAhorro.addEventListener('click', (e) => {
-        ahorroBateriaGps = !ahorroBateriaGps;
-        localStorage.setItem("terrosa_ahorro_bateria_gps", ahorroBateriaGps);
-        if (txtAhorro) {
-          txtAhorro.textContent = ahorroBateriaGps ? "Activado" : "Desactivado";
-          txtAhorro.style.color = ahorroBateriaGps ? "#16a34a" : "#64748b";
+    const btnToggleNotas = document.getElementById('btnMenuToggleNotas');
+    const txtNotasMapa = document.getElementById('txtEstadoNotasMapa');
+    const actualizarLabelNotasMapa = () => {
+      if (!txtNotasMapa) return;
+      const visibles = typeof window.getNotasMostradas === 'function' ? window.getNotasMostradas() : true;
+      txtNotasMapa.textContent = visibles ? "Visibles" : "Ocultas";
+      txtNotasMapa.style.color = visibles ? "#16a34a" : "#64748b";
+    };
+    actualizarLabelNotasMapa();
+    if (btnToggleNotas) {
+      btnToggleNotas.addEventListener('click', (e) => {
+        if (typeof window.toggleVisibilidadNotasMapa === 'function') {
+          window.toggleVisibilidadNotasMapa();
         }
-        if (typeof window.mostrarToastDiscreto === "function") {
-          window.mostrarToastDiscreto(ahorroBateriaGps ? "Ahorro de batería GPS activado" : "Rastreo continuo GPS activado");
-        }
+        actualizarLabelNotasMapa();
         e.stopPropagation();
       });
     }

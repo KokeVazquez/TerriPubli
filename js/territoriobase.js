@@ -308,6 +308,7 @@ function mostrarMenu(e, pol, notasPoligonos, territorioId) {
   menu.setAttribute("data-lng", cLng);
   menu.setAttribute("data-territorio-id", tId);
   menu.setAttribute("data-cuadra-label", rawLabel || pId);
+  menu.setAttribute("data-cuadra-id", pId);
 
   let x = window.innerWidth / 2;
   let y = window.innerHeight / 2;
@@ -349,9 +350,26 @@ function mostrarMenu(e, pol, notasPoligonos, territorioId) {
     } catch (err) {}
   }
 
+  let tapLat = cLat;
+  let tapLng = cLng;
+  if (e && e.latlng && typeof e.latlng.lat === "number") {
+    tapLat = e.latlng.lat;
+    tapLng = e.latlng.lng;
+  } else if (window.map && typeof window.map.containerPointToLatLng === "function") {
+    try {
+      const ll = window.map.containerPointToLatLng(L.point(x, y));
+      if (ll && typeof ll.lat === "number") {
+        tapLat = ll.lat;
+        tapLng = ll.lng;
+      }
+    } catch (err) {}
+  }
+  menu.setAttribute("data-tap-lat", tapLat);
+  menu.setAttribute("data-tap-lng", tapLng);
+
   // Prevenir que el menú se salga de los bordes o quede oculto tras las barras superior/inferior
   const menuWidth = 205;
-  const menuHeight = 225;
+  const menuHeight = 265;
   if (x + menuWidth > window.innerWidth - 12) x = window.innerWidth - menuWidth - 12;
   if (x < 12) x = 12;
   if (y + menuHeight > window.innerHeight - 98) y = window.innerHeight - menuHeight - 98;
@@ -375,6 +393,7 @@ function mostrarMenu(e, pol, notasPoligonos, territorioId) {
     </div>
     ${botonReportarCapitan}
     <button onclick="ocultarMenu(true); if (typeof abrirModalCrearRevisita === 'function') abrirModalCrearRevisita('${tId}', '${pId}', '${escaparHtmlSeguro(tituloCompleto)}', ${cLat}, ${cLng});" style="color:#0284c7; font-weight:700;">Agregar revisita</button>
+    <button onclick="abrirModalCasaMarcadaMenu();" style="color:#dc2626; font-weight:700;">Casa marcada (✕)</button>
     <button onclick="navegarCuadraMenu();">Cómo llegar</button>
     <button onclick="anadirNotaPopup('${pId}', '${tId}');">Añadir nota</button>
     <button onclick="verNotas('${pId}', '${tId}');">Notas de cuadra</button>
