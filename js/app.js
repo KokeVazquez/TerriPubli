@@ -1653,6 +1653,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const btnDescargarNotas = document.getElementById('btnMenuDescargarNotas');
+    const btnMapaOffline = document.getElementById('btnMenuMapaOffline');
+    if (btnMapaOffline) {
+      btnMapaOffline.addEventListener('click', (e) => {
+        cerrarMenu();
+        if (typeof window.descargarMapaOffline === 'function') {
+          window.descargarMapaOffline();
+        }
+        e.stopPropagation();
+      });
+    }
     if (btnDescargarNotas) {
       btnDescargarNotas.addEventListener('click', (e) => {
         cerrarMenu();

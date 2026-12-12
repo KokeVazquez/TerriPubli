@@ -2,7 +2,8 @@
 // === SERVICE WORKER (PWA) ===
 // ==============================================================================================================================
 
-const CACHE_NAME = 'territorios-cache-v101';
+const CACHE_NAME = 'territorios-cache-v102';
+const OFFLINE_TILES_CACHE = 'terrosa-offline-tiles-v1';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -62,7 +63,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (key !== CACHE_NAME && key !== OFFLINE_TILES_CACHE) {
             return caches.delete(key);
           }
         })
@@ -85,11 +86,11 @@ self.addEventListener('fetch', (event) => {
   // Mosaicos de OpenStreetMap: Cache-First para máximo rendimiento offline y velocidad
   if (url.hostname.includes('tile.openstreetmap.org') || url.pathname.endsWith('.png') || url.pathname.endsWith('.jpg')) {
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) => {
-        return cache.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
-          if (cachedResponse) {
-            return cachedResponse;
-          }
+      caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+        return caches.open(CACHE_NAME).then((cache) => {
           return fetch(event.request).then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
               cache.put(event.request, networkResponse.clone());
