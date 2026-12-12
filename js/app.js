@@ -771,14 +771,25 @@ window.enfocarTerritorioActualUsuario = function () {
   }
 };
 
-// Navegación / Cómo llegar (Abre Google Maps / Apple Maps con ruta paso a paso)
-window.comoLlegarACoord = function (destLat, destLng, titulo) {
-  if (!destLat || !destLng) {
-    if (typeof window.mostrarToastDiscreto === "function") {
-      window.mostrarToastDiscreto("Coordenadas no disponibles para trazar ruta");
+// Navegación / Cómo llegar (Ruta en el mapa dentro de la app + opción de abrir Maps externo)
+let capaRutaHalo = null;
+let capaRutaLinea = null;
+let marcadorDestinoRuta = null;
+
+window.limpiarRutaMapa = function () {
+  [capaRutaHalo, capaRutaLinea, marcadorDestinoRuta].forEach(c => {
+    if (c) {
+      try { map.removeLayer(c); } catch (e) {}
     }
-    return;
-  }
+  });
+  capaRutaHalo = null;
+  capaRutaLinea = null;
+  marcadorDestinoRuta = null;
+  const banner = document.getElementById("bannerRutaMapa");
+  if (banner) banner.remove();
+};
+
+window.abrirMapsExterno = function (destLat, destLng, titulo) {
   const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   const esWebViewAndroid = /; wv\)/i.test(navigator.userAgent) || Boolean(window.TerRosaAndroid);
 
@@ -786,7 +797,6 @@ window.comoLlegarACoord = function (destLat, destLng, titulo) {
   if (esIOS) {
     url = `maps://?daddr=${destLat},${destLng}&dirflg=w`;
   } else if (esWebViewAndroid) {
-    // En Android WebView usa geo: para abrir la app nativa de Google Maps sin quedarse atrapado en el WebView
     const lbl = titulo ? `(${encodeURIComponent(titulo)})` : "";
     url = `geo:${destLat},${destLng}?q=${destLat},${destLng}${lbl}`;
   } else {
@@ -806,6 +816,203 @@ window.comoLlegarACoord = function (destLat, destLng, titulo) {
     setTimeout(() => { if (a.parentNode) a.parentNode.removeChild(a); }, 500);
   } catch (e) {
     window.open(url, "_blank");
+  }
+};
+
+function mostrarBannerRutaMapa(destLat, destLng, titulo, distTexto, durTexto, perfilActual, esOffline) {
+  const prev = document.getElementById("bannerRutaMapa");
+  if (prev) prev.remove();
+
+  const oscuro = document.body.classList.contains("modo-oscuro");
+  const bg = oscuro ? "rgba(15, 23, 42, 0.96)" : "rgba(255, 255, 255, 0.97)";
+  const fg = oscuro ? "#f8fafc" : "#0f172a";
+  const sub = oscuro ? "#94a3b8" : "#64748b";
+  const bdr = oscuro ? "#334155" : "#e2e8f0";
+
+  const banner = document.createElement("div");
+  banner.id = "bannerRutaMapa";
+  banner.style.cssText = `
+    position: fixed;
+    left: 50%;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 1000002;
+    width: min(370px, calc(100vw - 24px));
+    background: ${bg};
+    color: ${fg};
+    border: 1.5px solid ${bdr};
+    border-radius: 16px;
+    padding: 11px 13px;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.28);
+    backdrop-filter: blur(10px);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  `;
+
+  const btnStyle = (activo) => `
+    border: none;
+    border-radius: 9px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    background: ${activo ? "#2563eb" : (oscuro ? "#1e293b" : "#f1f5f9")};
+    color: ${activo ? "#ffffff" : (oscuro ? "#cbd5e1" : "#475569")};
+  `;
+
+  banner.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:7px;">
+      <div style="min-width:0;">
+        <div style="font-size:12px; font-weight:700; color:#2563eb; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+          ${titulo ? String(titulo).replace(/</g, "&lt;") : "Destino"}
+        </div>
+        <div style="font-size:15.5px; font-weight:800; margin-top:1px;">
+          ${esOffline ? `Línea directa · ${distTexto}` : `${durTexto} · ${distTexto}`}
+        </div>
+        ${esOffline ? `<div style="font-size:11px; color:${sub};">Sin internet (guía directa en mapa offline)</div>` : ""}
+      </div>
+      <button type="button" id="btnCerrarRutaMapa" style="
+        background:${oscuro ? "#1e293b" : "#f1f5f9"}; color:${fg}; border:none; border-radius:9px;
+        width:28px; height:28px; font-weight:800; cursor:pointer; flex-shrink:0;
+      ">✕</button>
+    </div>
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+      <div style="display:flex; gap:6px;">
+        <button type="button" id="btnRutaAuto" style="${btnStyle(perfilActual === "driving")}">Auto</button>
+        <button type="button" id="btnRutaPie" style="${btnStyle(perfilActual === "foot")}">A pie</button>
+      </div>
+      <button type="button" id="btnRutaAbrirMaps" style="
+        border:1px solid ${bdr}; background:transparent; color:${fg}; border-radius:9px;
+        padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer;
+      ">Abrir en Maps</button>
+    </div>
+  `;
+
+  document.body.appendChild(banner);
+
+  banner.querySelector("#btnCerrarRutaMapa").onclick = () => window.limpiarRutaMapa();
+  banner.querySelector("#btnRutaAuto").onclick = () => window.comoLlegarACoord(destLat, destLng, titulo, "driving");
+  banner.querySelector("#btnRutaPie").onclick = () => window.comoLlegarACoord(destLat, destLng, titulo, "foot");
+  banner.querySelector("#btnRutaAbrirMaps").onclick = () => window.abrirMapsExterno(destLat, destLng, titulo);
+}
+
+window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "driving") {
+  destLat = Number(destLat);
+  destLng = Number(destLng);
+  if (!destLat || !destLng || isNaN(destLat) || isNaN(destLng)) {
+    if (typeof window.mostrarToastDiscreto === "function") {
+      window.mostrarToastDiscreto("Coordenadas no disponibles para trazar ruta");
+    }
+    return;
+  }
+
+  let origLat = window.userCurrentLocation && window.userCurrentLocation.lat;
+  let origLon = window.userCurrentLocation && window.userCurrentLocation.lon;
+
+  if (!origLat || !origLon) {
+    if (navigator.geolocation) {
+      if (typeof window.mostrarToastDiscreto === "function") {
+        window.mostrarToastDiscreto("Obteniendo tu ubicación para trazar la ruta...");
+      }
+      try {
+        const pos = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 7000,
+            maximumAge: 30000
+          });
+        });
+        origLat = pos.coords.latitude;
+        origLon = pos.coords.longitude;
+        window.userCurrentLocation = { lat: origLat, lon: origLon };
+      } catch (e) {
+        window.abrirMapsExterno(destLat, destLng, titulo);
+        return;
+      }
+    } else {
+      window.abrirMapsExterno(destLat, destLng, titulo);
+      return;
+    }
+  }
+
+  window.limpiarRutaMapa();
+
+  marcadorDestinoRuta = L.marker([destLat, destLng], {
+    icon: L.divIcon({
+      className: "pin-destino-ruta",
+      html: `<div style="width:18px; height:18px; border-radius:50%; background:#dc2626; border:3px solid #ffffff; box-shadow:0 3px 10px rgba(220,38,38,0.5);"></div>`,
+      iconSize: [18, 18],
+      iconAnchor: [9, 9]
+    })
+  }).addTo(map);
+
+  const formatearDist = (m) => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+  const formatearTiempo = (seg) => {
+    const mins = Math.max(1, Math.round(seg / 60));
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    const r = mins % 60;
+    return r > 0 ? `${h} h ${r} min` : `${h} h`;
+  };
+
+  try {
+    if (!navigator.onLine) throw new Error("offline");
+    const url = `https://router.project-osrm.org/route/v1/${perfil}/${origLon},${origLat};${destLng},${destLat}?overview=full&geometries=geojson`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("osrm_error");
+    const data = await res.json();
+    if (!data || !data.routes || !data.routes[0] || !data.routes[0].geometry) {
+      throw new Error("no_route");
+    }
+
+    const ruta = data.routes[0];
+    const latlngs = ruta.geometry.coordinates.map(c => [c[1], c[0]]);
+
+    capaRutaHalo = L.polyline(latlngs, {
+      color: "#1e40af",
+      weight: 9,
+      opacity: 0.35,
+      lineCap: "round",
+      lineJoin: "round"
+    }).addTo(map);
+
+    capaRutaLinea = L.polyline(latlngs, {
+      color: "#2563eb",
+      weight: 5.5,
+      opacity: 0.95,
+      lineCap: "round",
+      lineJoin: "round",
+      dashArray: perfil === "foot" ? "8, 8" : null
+    }).addTo(map);
+
+    map.fitBounds(capaRutaLinea.getBounds(), { padding: [65, 95] });
+
+    const durSeg = perfil === "foot" ? (ruta.distance / 1.35) : ruta.duration;
+    mostrarBannerRutaMapa(
+      destLat,
+      destLng,
+      titulo,
+      formatearDist(ruta.distance),
+      formatearTiempo(durSeg),
+      perfil,
+      false
+    );
+  } catch (err) {
+    // Fallback sin internet: línea guía directa + distancia
+    const latlngs = [[origLat, origLon], [destLat, destLng]];
+    capaRutaLinea = L.polyline(latlngs, {
+      color: "#2563eb",
+      weight: 4.5,
+      opacity: 0.85,
+      dashArray: "8, 8"
+    }).addTo(map);
+
+    map.fitBounds(capaRutaLinea.getBounds(), { padding: [65, 95] });
+
+    let distM = 0;
+    try {
+      distM = turf.distance(turf.point([origLon, origLat]), turf.point([destLng, destLat]), { units: "kilometers" }) * 1000;
+    } catch (e) {}
+    mostrarBannerRutaMapa(destLat, destLng, titulo, formatearDist(distM), "", perfil, true);
   }
 };
 
