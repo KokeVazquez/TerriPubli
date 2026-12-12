@@ -1067,11 +1067,11 @@
       <div class="terrosa-modal-card" style="max-width:340px; padding:24px 20px; text-align:center;">
         <h3 style="margin:0 0 6px 0; font-size:19px; font-weight:800; color:#0f172a;">Bienvenido a TerRosa</h3>
         <p style="font-size:13px; color:#64748b; margin:0 0 16px 0;">
-          Para personalizar tu mapa en este dispositivo, escribe tu nombre:
+          Para guardar tus revisitas y notas en tu cuenta, escribe tu nombre y apellido:
         </p>
 
         <div style="text-align:left; margin-bottom:14px;">
-          <input type="text" id="inputBienvenidaNombre" placeholder="Escribe aquí..." autocomplete="name" style="
+          <input type="text" id="inputBienvenidaNombre" placeholder="Nombre y Apellido" autocomplete="name" style="
             width:100%; padding:12px 14px; border:1.5px solid #cbd5e1; border-radius:14px; font-size:15px; font-weight:700; color:#0f172a; outline:none; font-family:inherit; background:#ffffff; box-sizing:border-box;
           " />
         </div>
@@ -1088,12 +1088,18 @@
 
     const guardar = () => {
       const val = (inputB.value || "").trim();
-      if (!val) {
-        mostrarToastDiscreto("Ingresa tu nombre");
+      if (!val || val.split(/\s+/).length < 2) {
+        mostrarToastDiscreto("Ingresa tu Nombre y Apellido");
         return;
       }
       localStorage.setItem("terrosa_nombre_publicador", val);
       actualizarInterfazSegunModo();
+      if (typeof window.actualizarLabelUsuarioMenu === "function") {
+        window.actualizarLabelUsuarioMenu();
+      }
+      if (typeof window.sincronizarTodoConNube === "function") {
+        window.sincronizarTodoConNube(true);
+      }
       if (typeof window.verificarAccesoEnNube === "function") {
         window.verificarAccesoEnNube(val);
       }

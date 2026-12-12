@@ -408,6 +408,9 @@ window.mostrarRevisitasDeCuadra = function (territorioId, cuadraId, pol) {
           onConfirm: () => {
             const todasRestantes = window.obtenerRevisitasLocales().filter(r => r.id !== rev.id);
             window.guardarRevisitasLocales(todasRestantes);
+            if (typeof window.eliminarRevisitaNube === "function") {
+              window.eliminarRevisitaNube(rev.id);
+            }
             window.mostrarToastDiscreto(`Revisita de "${rev.nombre}" eliminada`, "");
             renderizarRevsCuadra();
           }
@@ -702,6 +705,9 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
     const lista = window.obtenerRevisitasLocales();
     lista.unshift(nuevaRevisita);
     window.guardarRevisitasLocales(lista);
+    if (typeof window.subirRevisitaNube === "function") {
+      window.subirRevisitaNube(nuevaRevisita);
+    }
 
     if (typeof window.reproducirSonidoClick === "function") {
       window.reproducirSonidoClick("success");
@@ -775,8 +781,12 @@ window.abrirModalAgregarVisita = function (revisitaId, onGuardado) {
 
     if (!Array.isArray(rev.visitas)) rev.visitas = [];
     rev.visitas.unshift({ fecha, notas });
+    rev.ultimaActualizacion = new Date().toISOString();
 
     window.guardarRevisitasLocales(lista);
+    if (typeof window.subirRevisitaNube === "function") {
+      window.subirRevisitaNube(rev);
+    }
 
     if (typeof window.reproducirSonidoClick === "function") {
       window.reproducirSonidoClick("success");
@@ -1206,6 +1216,9 @@ function abrirModalTodasNotas() {
             onConfirm: () => {
               const todas = window.obtenerRevisitasLocales().filter(r => r.id !== rev.id);
               window.guardarRevisitasLocales(todas);
+              if (typeof window.eliminarRevisitaNube === "function") {
+                window.eliminarRevisitaNube(rev.id);
+              }
               if (typeof window.reproducirSonidoClick === "function") {
                 window.reproducirSonidoClick("delete");
               }
@@ -1572,7 +1585,7 @@ window.abrirModalCasaMarcada = function (territorioId, cuadraId, titulo, lat, ln
   modalFondo.querySelector("#guardarCasaMarcada").onclick = () => {
     const detalle = input.value.trim() || "No visitar";
     const lista = window.obtenerCasasMarcadas();
-    lista.push({
+    const nuevaCasa = {
       id: "cm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
       territorioId: territorioId || "",
       cuadraId: cuadraId || "",
@@ -1581,8 +1594,12 @@ window.abrirModalCasaMarcada = function (territorioId, cuadraId, titulo, lat, ln
       lng: Number(lng) || 0,
       detalle: detalle,
       fecha: new Date().toISOString()
-    });
+    };
+    lista.push(nuevaCasa);
     guardarCasasMarcadas(lista);
+    if (typeof window.subirCasaMarcadaNube === "function") {
+      window.subirCasaMarcadaNube(nuevaCasa);
+    }
     cerrar();
     if (typeof window.refrescarIndicadoresNotas === "function") {
       window.refrescarIndicadoresNotas();
@@ -1670,6 +1687,9 @@ window.mostrarDetalleCasaMarcada = function (casaId) {
   modalFondo.querySelector("#btnQuitarCasaMarcada").onclick = () => {
     const nueva = window.obtenerCasasMarcadas().filter(c => c.id !== casaId);
     guardarCasasMarcadas(nueva);
+    if (typeof window.eliminarCasaMarcadaNube === "function") {
+      window.eliminarCasaMarcadaNube(casaId);
+    }
     cerrar();
     if (typeof window.refrescarIndicadoresNotas === "function") {
       window.refrescarIndicadoresNotas();

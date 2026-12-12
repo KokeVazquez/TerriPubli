@@ -179,6 +179,10 @@
             </button>
           </div>
           <div class="menu-panel-divider"></div>
+          <button id="btnMenuUsuarioCuenta" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Usuario</span>
+            <span id="txtUsuarioCuentaMenu" style="font-weight:700; color:#2563eb; font-size:11.5px; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Iniciar</span>
+          </button>
           <button id="btnMenuTarjetaS12" class="capitan-only" style="display:none;">Tarjeta S-12 (PDF)</button>
           <button id="btnMenuToggleNotas" style="display:flex; justify-content:space-between; align-items:center;">
             <span>Notas en el mapa</span>
@@ -449,8 +453,10 @@
   <script src="js/callesData.js?v=95"></script>
   <!-- 3. Administrador e inicializador de territorios y área grande -->
   <script src="js/territoriosManager.js?v=95"></script>
+  <!-- 3.5 Sincronización en la nube (Supabase) -->
+  <script src="js/cloudSync.js?v=98"></script>
   <!-- 4. Gestión de notas globales, modal y edición -->
-  <script src="js/notas.js?v=95"></script>
+  <script src="js/notas.js?v=98"></script>
   <!-- 5. Módulo de Capitanes y Aprobaciones S-13 -->
   <script src="js/capitanManager.js?v=95"></script>
   <!-- 6. Aplicación principal (interfaz, mapa, geolocalización) -->

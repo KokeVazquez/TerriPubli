@@ -1614,6 +1614,25 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    window.actualizarLabelUsuarioMenu = () => {
+      const txtUsuario = document.getElementById('txtUsuarioCuentaMenu');
+      if (!txtUsuario) return;
+      const u = typeof window.obtenerUsuarioNube === 'function' ? window.obtenerUsuarioNube() : null;
+      txtUsuario.textContent = u ? u.nombre : "Entrar";
+    };
+    window.actualizarLabelUsuarioMenu();
+
+    const btnUsuarioCuenta = document.getElementById('btnMenuUsuarioCuenta');
+    if (btnUsuarioCuenta) {
+      btnUsuarioCuenta.addEventListener('click', (e) => {
+        cerrarMenu();
+        if (typeof window.abrirModalCambiarUsuario === 'function') {
+          window.abrirModalCambiarUsuario();
+        }
+        e.stopPropagation();
+      });
+    }
+
     const btnToggleNotas = document.getElementById('btnMenuToggleNotas');
     const txtNotasMapa = document.getElementById('txtEstadoNotasMapa');
     const actualizarLabelNotasMapa = () => {

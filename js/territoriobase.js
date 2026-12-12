@@ -497,6 +497,9 @@ function anadirNotaPopup(id, territorioId) {
     if (!notasPoligonos[id]) notasPoligonos[id] = [];
     notasPoligonos[id].push(texto);
     localStorage.setItem(territorioId + "_notas", JSON.stringify(notasPoligonos));
+    if (typeof window.subirNotasCuadraNube === "function") {
+      window.subirNotasCuadraNube(territorioId, notasPoligonos);
+    }
     cerrar();
     if (typeof window.refrescarIndicadoresNotas === "function") {
       window.refrescarIndicadoresNotas();
@@ -565,6 +568,9 @@ function eliminarNota(id, index, territorioId) {
     if (notasPoligonos[id].length === 0) delete notasPoligonos[id];
   }
   localStorage.setItem(territorioId + "_notas", JSON.stringify(notasPoligonos));
+  if (typeof window.subirNotasCuadraNube === "function") {
+    window.subirNotasCuadraNube(territorioId, notasPoligonos);
+  }
   map.closePopup();
   if (typeof window.refrescarIndicadoresNotas === "function") {
     window.refrescarIndicadoresNotas();
