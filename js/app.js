@@ -775,9 +775,14 @@ window.enfocarTerritorioActualUsuario = function () {
 let capaRutaHalo = null;
 let capaRutaLinea = null;
 let marcadorDestinoRuta = null;
+let marcadorVehiculoRuta = null;
+let watchRutaId = null;
+let ultimoRecalculoRutaTs = 0;
+let ultimoRecalculoCoord = null;
+let rutaActivaConfig = null;
 
 window.limpiarRutaMapa = function () {
-  [capaRutaHalo, capaRutaLinea, marcadorDestinoRuta].forEach(c => {
+  [capaRutaHalo, capaRutaLinea, marcadorDestinoRuta, marcadorVehiculoRuta].forEach(c => {
     if (c) {
       try { map.removeLayer(c); } catch (e) {}
     }
@@ -785,9 +790,44 @@ window.limpiarRutaMapa = function () {
   capaRutaHalo = null;
   capaRutaLinea = null;
   marcadorDestinoRuta = null;
+  marcadorVehiculoRuta = null;
+  rutaActivaConfig = null;
+  ultimoRecalculoCoord = null;
+  if (watchRutaId !== null && navigator.geolocation) {
+    try { navigator.geolocation.clearWatch(watchRutaId); } catch (e) {}
+    watchRutaId = null;
+  }
   const banner = document.getElementById("bannerRutaMapa");
   if (banner) banner.remove();
 };
+
+function calcularRumboGrados(lat1, lon1, lat2, lon2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const toDeg = (r) => (r * 180) / Math.PI;
+  const dLon = toRad(lon2 - lon1);
+  const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+  const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function crearIconoVehiculoRuta(perfil, anguloDeg) {
+  const esPie = perfil === "foot";
+  const svg = esPie
+    ? `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-6 3 3v3"/><path d="M6 12l4-2 3 2 4-1"/></svg>`
+    : `<svg viewBox="0 0 24 24" width="18" height="18" fill="#ffffff"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z"/></svg>`;
+  const rot = esPie ? 0 : (anguloDeg || 0);
+  return L.divIcon({
+    className: "icono-vehiculo-ruta",
+    html: `<div style="
+      width:32px; height:32px; border-radius:50%; background:#2563eb; border:2.5px solid #ffffff;
+      box-shadow:0 4px 12px rgba(37,99,235,0.48); display:flex; align-items:center; justify-content:center;
+      transform:rotate(${rot}deg); transition:transform 0.35s ease;
+      animation: pulseVehiculoRuta 1.6s ease-in-out infinite;
+    ">${svg}</div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 16]
+  });
+}
 
 window.abrirMapsExterno = function (destLat, destLng, titulo) {
   const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -826,7 +866,6 @@ function mostrarBannerRutaMapa(destLat, destLng, titulo, distTexto, durTexto, pe
   const oscuro = document.body.classList.contains("modo-oscuro");
   const bg = oscuro ? "rgba(15, 23, 42, 0.96)" : "rgba(255, 255, 255, 0.97)";
   const fg = oscuro ? "#f8fafc" : "#0f172a";
-  const sub = oscuro ? "#94a3b8" : "#64748b";
   const bdr = oscuro ? "#334155" : "#e2e8f0";
 
   const banner = document.createElement("div");
@@ -837,65 +876,90 @@ function mostrarBannerRutaMapa(destLat, destLng, titulo, distTexto, durTexto, pe
     bottom: calc(82px + env(safe-area-inset-bottom, 0px));
     transform: translateX(-50%);
     z-index: 1000002;
-    width: min(370px, calc(100vw - 24px));
+    width: max-content;
+    max-width: calc(100vw - 20px);
     background: ${bg};
     color: ${fg};
     border: 1.5px solid ${bdr};
-    border-radius: 16px;
-    padding: 11px 13px;
-    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.28);
+    border-radius: 999px;
+    padding: 7px 10px 7px 14px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
     backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   `;
 
-  const btnStyle = (activo) => `
-    border: none;
-    border-radius: 9px;
-    padding: 5px 10px;
-    font-size: 11.5px;
-    font-weight: 700;
-    cursor: pointer;
-    background: ${activo ? "#2563eb" : (oscuro ? "#1e293b" : "#f1f5f9")};
-    color: ${activo ? "#ffffff" : (oscuro ? "#cbd5e1" : "#475569")};
-  `;
+  const resumen = esOffline ? `${distTexto}` : `${durTexto} · ${distTexto}`;
+  const siguientePerfil = perfilActual === "driving" ? "foot" : "driving";
+  const labelPerfil = perfilActual === "driving" ? "Auto" : "A pie";
 
   banner.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:7px;">
-      <div style="min-width:0;">
-        <div style="font-size:12px; font-weight:700; color:#2563eb; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-          ${titulo ? String(titulo).replace(/</g, "&lt;") : "Destino"}
-        </div>
-        <div style="font-size:15.5px; font-weight:800; margin-top:1px;">
-          ${esOffline ? `Línea directa · ${distTexto}` : `${durTexto} · ${distTexto}`}
-        </div>
-        ${esOffline ? `<div style="font-size:11px; color:${sub};">Sin internet (guía directa en mapa offline)</div>` : ""}
-      </div>
-      <button type="button" id="btnCerrarRutaMapa" style="
-        background:${oscuro ? "#1e293b" : "#f1f5f9"}; color:${fg}; border:none; border-radius:9px;
-        width:28px; height:28px; font-weight:800; cursor:pointer; flex-shrink:0;
-      ">✕</button>
-    </div>
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-      <div style="display:flex; gap:6px;">
-        <button type="button" id="btnRutaAuto" style="${btnStyle(perfilActual === "driving")}">Auto</button>
-        <button type="button" id="btnRutaPie" style="${btnStyle(perfilActual === "foot")}">A pie</button>
-      </div>
-      <button type="button" id="btnRutaAbrirMaps" style="
-        border:1px solid ${bdr}; background:transparent; color:${fg}; border-radius:9px;
-        padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer;
-      ">Abrir en Maps</button>
-    </div>
+    <span style="font-size:13.5px; font-weight:800; white-space:nowrap;">${resumen}</span>
+    <button type="button" id="btnTogglePerfilRuta" style="
+      border:none; border-radius:999px; padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer;
+      background:#2563eb; color:#ffffff; white-space:nowrap;
+    ">${labelPerfil}</button>
+    <button type="button" id="btnRutaAbrirMaps" style="
+      border:1px solid ${bdr}; background:transparent; color:${fg}; border-radius:999px;
+      padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;
+    ">Maps</button>
+    <button type="button" id="btnCerrarRutaMapa" style="
+      background:${oscuro ? "#1e293b" : "#f1f5f9"}; color:${fg}; border:none; border-radius:50%;
+      width:26px; height:26px; font-weight:800; cursor:pointer; flex-shrink:0; display:inline-flex; align-items:center; justify-content:center;
+    ">✕</button>
   `;
 
   document.body.appendChild(banner);
 
   banner.querySelector("#btnCerrarRutaMapa").onclick = () => window.limpiarRutaMapa();
-  banner.querySelector("#btnRutaAuto").onclick = () => window.comoLlegarACoord(destLat, destLng, titulo, "driving");
-  banner.querySelector("#btnRutaPie").onclick = () => window.comoLlegarACoord(destLat, destLng, titulo, "foot");
+  banner.querySelector("#btnTogglePerfilRuta").onclick = () => window.comoLlegarACoord(destLat, destLng, titulo, siguientePerfil, false);
   banner.querySelector("#btnRutaAbrirMaps").onclick = () => window.abrirMapsExterno(destLat, destLng, titulo);
 }
 
-window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "driving") {
+function iniciarSeguimientoRutaEnVivo() {
+  if (!navigator.geolocation || watchRutaId !== null) return;
+  watchRutaId = navigator.geolocation.watchPosition((pos) => {
+    if (!rutaActivaConfig) return;
+    const lat = pos.coords.latitude;
+    const lon = pos.coords.longitude;
+    window.userCurrentLocation = { lat, lon };
+
+    if (marcadorVehiculoRuta) {
+      let ang = 0;
+      if (ultimoRecalculoCoord) {
+        ang = calcularRumboGrados(ultimoRecalculoCoord.lat, ultimoRecalculoCoord.lon, lat, lon);
+      }
+      marcadorVehiculoRuta.setLatLng([lat, lon]);
+      marcadorVehiculoRuta.setIcon(crearIconoVehiculoRuta(rutaActivaConfig.perfil, ang));
+    }
+
+    const ahora = Date.now();
+    let distMovida = 999;
+    if (ultimoRecalculoCoord && typeof turf !== "undefined") {
+      try {
+        distMovida = turf.distance(
+          turf.point([ultimoRecalculoCoord.lon, ultimoRecalculoCoord.lat]),
+          turf.point([lon, lat]),
+          { units: "kilometers" }
+        ) * 1000;
+      } catch (e) {}
+    }
+
+    if (distMovida >= 35 && (ahora - ultimoRecalculoRutaTs) >= 8000) {
+      window.comoLlegarACoord(
+        rutaActivaConfig.destLat,
+        rutaActivaConfig.destLng,
+        rutaActivaConfig.titulo,
+        rutaActivaConfig.perfil,
+        true
+      );
+    }
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
+}
+
+window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "driving", esRecalculoVivo = false) {
   destLat = Number(destLat);
   destLng = Number(destLng);
   if (!destLat || !destLng || isNaN(destLat) || isNaN(destLng)) {
@@ -934,16 +998,35 @@ window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "dr
     }
   }
 
-  window.limpiarRutaMapa();
+  [capaRutaHalo, capaRutaLinea].forEach(c => { if (c) { try { map.removeLayer(c); } catch (e) {} } });
+  capaRutaHalo = null;
+  capaRutaLinea = null;
 
-  marcadorDestinoRuta = L.marker([destLat, destLng], {
-    icon: L.divIcon({
-      className: "pin-destino-ruta",
-      html: `<div style="width:18px; height:18px; border-radius:50%; background:#dc2626; border:3px solid #ffffff; box-shadow:0 3px 10px rgba(220,38,38,0.5);"></div>`,
-      iconSize: [18, 18],
-      iconAnchor: [9, 9]
-    })
-  }).addTo(map);
+  rutaActivaConfig = { destLat, destLng, titulo, perfil };
+  ultimoRecalculoRutaTs = Date.now();
+  ultimoRecalculoCoord = { lat: origLat, lon: origLon };
+
+  if (!marcadorDestinoRuta) {
+    marcadorDestinoRuta = L.marker([destLat, destLng], {
+      icon: L.divIcon({
+        className: "pin-destino-ruta",
+        html: `<div style="width:18px; height:18px; border-radius:50%; background:#dc2626; border:3px solid #ffffff; box-shadow:0 3px 10px rgba(220,38,38,0.5);"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      })
+    }).addTo(map);
+  }
+
+  const anguloInicial = calcularRumboGrados(origLat, origLon, destLat, destLng);
+  if (!marcadorVehiculoRuta) {
+    marcadorVehiculoRuta = L.marker([origLat, origLon], {
+      zIndexOffset: 900,
+      icon: crearIconoVehiculoRuta(perfil, anguloInicial)
+    }).addTo(map);
+  } else {
+    marcadorVehiculoRuta.setLatLng([origLat, origLon]);
+    marcadorVehiculoRuta.setIcon(crearIconoVehiculoRuta(perfil, anguloInicial));
+  }
 
   const formatearDist = (m) => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
   const formatearTiempo = (seg) => {
@@ -967,6 +1050,11 @@ window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "dr
     const ruta = data.routes[0];
     const latlngs = ruta.geometry.coordinates.map(c => [c[1], c[0]]);
 
+    if (latlngs.length >= 2 && marcadorVehiculoRuta) {
+      const ang = calcularRumboGrados(latlngs[0][0], latlngs[0][1], latlngs[1][0], latlngs[1][1]);
+      marcadorVehiculoRuta.setIcon(crearIconoVehiculoRuta(perfil, ang));
+    }
+
     capaRutaHalo = L.polyline(latlngs, {
       color: "#1e40af",
       weight: 9,
@@ -984,7 +1072,9 @@ window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "dr
       dashArray: perfil === "foot" ? "8, 8" : null
     }).addTo(map);
 
-    map.fitBounds(capaRutaLinea.getBounds(), { padding: [65, 95] });
+    if (!esRecalculoVivo) {
+      map.fitBounds(capaRutaLinea.getBounds(), { padding: [65, 95] });
+    }
 
     const durSeg = perfil === "foot" ? (ruta.distance / 1.35) : ruta.duration;
     mostrarBannerRutaMapa(
@@ -997,7 +1087,6 @@ window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "dr
       false
     );
   } catch (err) {
-    // Fallback sin internet: línea guía directa + distancia
     const latlngs = [[origLat, origLon], [destLat, destLng]];
     capaRutaLinea = L.polyline(latlngs, {
       color: "#2563eb",
@@ -1006,7 +1095,9 @@ window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "dr
       dashArray: "8, 8"
     }).addTo(map);
 
-    map.fitBounds(capaRutaLinea.getBounds(), { padding: [65, 95] });
+    if (!esRecalculoVivo) {
+      map.fitBounds(capaRutaLinea.getBounds(), { padding: [65, 95] });
+    }
 
     let distM = 0;
     try {
@@ -1014,6 +1105,8 @@ window.comoLlegarACoord = async function (destLat, destLng, titulo, perfil = "dr
     } catch (e) {}
     mostrarBannerRutaMapa(destLat, destLng, titulo, formatearDist(distM), "", perfil, true);
   }
+
+  iniciarSeguimientoRutaEnVivo();
 };
 
 // Calcular distancia relativa desde el usuario hasta un punto
