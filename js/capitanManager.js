@@ -109,7 +109,6 @@
             border-bottom:1px solid #f1f5f9; transition:background 0.15s ease;
           ">
             <span>${escaparTextoSeguro(c)}</span>
-            <span style="font-size:11px; color:#16a34a; background:#dcfce7; padding:2px 7px; border-radius:10px; font-weight:700;">Oficial</span>
           </div>
         `).join("");
       }

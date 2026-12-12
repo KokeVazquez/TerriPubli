@@ -2,7 +2,7 @@
 // === SERVICE WORKER (PWA) ===
 // ==============================================================================================================================
 
-const CACHE_NAME = 'territorios-cache-v98';
+const CACHE_NAME = 'territorios-cache-v99';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

@@ -2215,6 +2215,15 @@ body.modo-oscuro #regSugerenciasCapitan {
   color: #f8fafc !important;
 }
 
+body.modo-oscuro .sugerencia-capitan-item {
+  color: #f8fafc !important;
+  border-bottom-color: #1e293b !important;
+}
+
+body.modo-oscuro .sugerencia-capitan-item:hover {
+  background: #1e293b !important;
+}
+
 body.modo-oscuro #btnToggleTodasCuadras {
   background: #1e3a5f !important;
   color: #7dd3fc !important;
