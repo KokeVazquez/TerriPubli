@@ -1066,11 +1066,11 @@
       <div class="terrosa-modal-card" style="max-width:340px; padding:24px 20px; text-align:center;">
         <h3 style="margin:0 0 6px 0; font-size:19px; font-weight:800; color:#0f172a;">Bienvenido a TerRosa</h3>
         <p style="font-size:13px; color:#64748b; margin:0 0 16px 0;">
-          Para guardar tus revisitas y notas en tu cuenta, escribe tu nombre y apellido:
+          Para guardar tus revisitas y notas en tu cuenta, escribe tu nombre completo:
         </p>
 
         <div style="text-align:left; margin-bottom:14px;">
-          <input type="text" id="inputBienvenidaNombre" placeholder="Nombre y Apellido" autocomplete="name" style="
+          <input type="text" id="inputBienvenidaNombre" placeholder="Nombre completo" autocomplete="name" style="
             width:100%; padding:12px 14px; border:1.5px solid #cbd5e1; border-radius:14px; font-size:15px; font-weight:700; color:#0f172a; outline:none; font-family:inherit; background:#ffffff; box-sizing:border-box;
           " />
         </div>
@@ -1088,7 +1088,7 @@
     const guardar = () => {
       const val = (inputB.value || "").trim();
       if (!val || val.split(/\s+/).length < 2) {
-        mostrarToastDiscreto("Ingresa tu Nombre y Apellido");
+        mostrarToastDiscreto("Ingresa tu nombre completo");
         return;
       }
       localStorage.setItem("terrosa_nombre_publicador", val);

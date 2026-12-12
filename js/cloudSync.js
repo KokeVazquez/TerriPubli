@@ -336,9 +336,9 @@
           <button id="cerrarModalUsuarioX" class="btn-icon-square">✕</button>
         </div>
         <p style="font-size:12.5px; color:#64748b; margin:0 0 12px 0;">
-          Tus revisitas y notas se guardan de forma privada bajo tu nombre y apellido.
+          Tus revisitas y notas se guardan de forma privada bajo tu nombre completo.
         </p>
-        <input type="text" id="inputCambiarUsuarioNombre" value="${actual ? actual.nombre.replace(/"/g, '&quot;') : ''}" placeholder="Nombre y Apellido" autocomplete="name" style="
+        <input type="text" id="inputCambiarUsuarioNombre" value="${actual ? actual.nombre.replace(/"/g, '&quot;') : ''}" placeholder="Nombre completo" autocomplete="name" style="
           width:100%; padding:11px 14px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:14.5px; font-weight:700; color:#0f172a; box-sizing:border-box; margin-bottom:14px; outline:none; font-family:inherit;
         "/>
         <div style="display:flex; gap:8px;">
@@ -360,7 +360,7 @@
       const nuevo = (input.value || "").trim();
       if (!nuevo || nuevo.split(/\s+/).length < 2) {
         if (typeof window.mostrarToastDiscreto === "function") {
-          window.mostrarToastDiscreto("Escribe tu Nombre y Apellido");
+          window.mostrarToastDiscreto("Escribe tu nombre completo");
         }
         return;
       }
