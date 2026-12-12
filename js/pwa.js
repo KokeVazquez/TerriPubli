@@ -3,7 +3,11 @@
 // ==============================================================================================================================
 
 (function () {
-  const APP_VERSION_ACTUAL = "v95";
+  const APP_VERSION_ACTUAL = "v97";
+  const extraerNumVersion = (v) => {
+    const m = String(v || "").match(/(\d+)/);
+    return m ? parseInt(m[1], 10) : 0;
+  };
 
   function mostrarBannerActualizacion(onActualizar) {
     if (document.getElementById("bannerNuevaVersionTerRosa")) return;
@@ -57,7 +61,10 @@
     }
   }
 
-  async function aplicarActualizacionCompleta(swWaiting) {
+  async function aplicarActualizacionCompleta(swWaiting, versionDestino) {
+    if (versionDestino) {
+      try { sessionStorage.setItem("terrosa_actualizando_a", versionDestino); } catch (e) {}
+    }
     if (swWaiting) {
       try { swWaiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {}
     }
@@ -100,8 +107,11 @@
             .then(r => (r.ok ? r.text() : ""))
             .then(txt => {
               const m = txt.match(/territorios-cache-(v\d+)/);
-              if (m && m[1] && m[1] !== APP_VERSION_ACTUAL) {
-                mostrarBannerActualizacion(() => aplicarActualizacionCompleta(registration.waiting));
+              if (!m || !m[1]) return;
+              const remoteVer = m[1];
+              const yaIntentada = sessionStorage.getItem("terrosa_actualizando_a") === remoteVer;
+              if (extraerNumVersion(remoteVer) > extraerNumVersion(APP_VERSION_ACTUAL) && !yaIntentada) {
+                mostrarBannerActualizacion(() => aplicarActualizacionCompleta(registration.waiting, remoteVer));
               }
             })
             .catch(() => {});

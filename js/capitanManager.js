@@ -2504,7 +2504,7 @@
                 <span style="font-size:10px; color:#2563eb; font-weight:700;">Lista oficial</span>
               </label>
               <div style="display:flex; align-items:center; position:relative;">
-                <input type="text" id="regInputCapitan" value="${escaparTextoSeguro(capitanActivo)}" placeholder="Escribe aquí..." autocomplete="off" style="
+                <input type="text" id="regInputCapitan" value="" placeholder="Capitán..." autocomplete="off" style="
                   width:100%; padding:10px 32px 10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:14px; font-weight:700; box-sizing:border-box; margin-top:3px; background:#fff; outline:none; font-family:inherit; color:#0f172a;
                 "/>
                 <span id="badgeRegCapitanEstado" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); pointer-events:none;"></span>
@@ -2523,7 +2523,7 @@
           </div>
 
           <!-- Tarjeta de Selección de Territorio y Cuadras -->
-          <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:16px; padding:12px 12px 14px; display:flex; flex-direction:column; gap:10px;">
+          <div class="reg-tarjeta-seleccion" style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:16px; padding:12px 12px 14px; display:flex; flex-direction:column; gap:10px;">
             <div>
               <label style="font-size:11px; font-weight:700; color:#475569; text-transform:uppercase;">Territorio</label>
               <div class="reg-custom-select-wrap" id="regCustomSelectWrap" style="position:relative; margin-top:3px;">

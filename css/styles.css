@@ -2195,6 +2195,32 @@ body.modo-oscuro .card-historial-minimal span {
   color: #f8fafc !important;
 }
 
+body.modo-oscuro .reg-tarjeta-seleccion {
+  background: #162032 !important;
+  border-color: #334155 !important;
+}
+
+body.modo-oscuro .reg-tarjeta-seleccion details.comentario-desplegable {
+  background: #0f172a !important;
+  border: 1px solid #334155 !important;
+}
+
+body.modo-oscuro .reg-tarjeta-seleccion details.comentario-desplegable summary {
+  color: #cbd5e1 !important;
+}
+
+body.modo-oscuro #regSugerenciasCapitan {
+  background: #0f172a !important;
+  border-color: #3b82f6 !important;
+  color: #f8fafc !important;
+}
+
+body.modo-oscuro #btnToggleTodasCuadras {
+  background: #1e3a5f !important;
+  color: #7dd3fc !important;
+  border-color: #0284c7 !important;
+}
+
 /* Filtro de satélite/mosaico oscuro en Leaflet */
 body.modo-oscuro .leaflet-tile-pane {
   filter: brightness(0.68) invert(1) contrast(3) hue-rotate(200deg) saturate(0.35);
