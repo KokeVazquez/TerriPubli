@@ -780,6 +780,7 @@ let watchRutaId = null;
 let ultimoRecalculoRutaTs = 0;
 let ultimoRecalculoCoord = null;
 let rutaActivaConfig = null;
+let bannerRutaPos = null;
 
 window.limpiarRutaMapa = function () {
   [capaRutaHalo, capaRutaLinea, marcadorDestinoRuta, marcadorVehiculoRuta].forEach(c => {
@@ -870,11 +871,12 @@ function mostrarBannerRutaMapa(destLat, destLng, titulo, distTexto, durTexto, pe
 
   const banner = document.createElement("div");
   banner.id = "bannerRutaMapa";
+  const posStyle = bannerRutaPos
+    ? `left:${bannerRutaPos.left}px; top:${bannerRutaPos.top}px; transform:none;`
+    : `left:50%; bottom:calc(82px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%);`;
   banner.style.cssText = `
     position: fixed;
-    left: 50%;
-    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%);
+    ${posStyle}
     z-index: 1000002;
     width: max-content;
     max-width: calc(100vw - 20px);
@@ -888,6 +890,9 @@ function mostrarBannerRutaMapa(destLat, destLng, titulo, distTexto, durTexto, pe
     display: flex;
     align-items: center;
     gap: 8px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   `;
 
@@ -916,6 +921,61 @@ function mostrarBannerRutaMapa(destLat, destLng, titulo, distTexto, durTexto, pe
   banner.querySelector("#btnCerrarRutaMapa").onclick = () => window.limpiarRutaMapa();
   banner.querySelector("#btnTogglePerfilRuta").onclick = () => window.comoLlegarACoord(destLat, destLng, titulo, siguientePerfil, false);
   banner.querySelector("#btnRutaAbrirMaps").onclick = () => window.abrirMapsExterno(destLat, destLng, titulo);
+
+  // Permitir arrastrar el pop-up a cualquier lugar de la pantalla (táctil o mouse)
+  let arrastrando = false;
+  let inicioX = 0, inicioY = 0, origLeft = 0, origTop = 0;
+
+  const iniciarArrastre = (cx, cy, target) => {
+    if (target && target.closest && target.closest("button")) return;
+    const rect = banner.getBoundingClientRect();
+    arrastrando = true;
+    inicioX = cx;
+    inicioY = cy;
+    origLeft = rect.left;
+    origTop = rect.top;
+    banner.style.left = origLeft + "px";
+    banner.style.top = origTop + "px";
+    banner.style.bottom = "auto";
+    banner.style.transform = "none";
+    banner.style.cursor = "grabbing";
+  };
+
+  const moverArrastre = (cx, cy) => {
+    if (!arrastrando) return;
+    const w = banner.offsetWidth || 220;
+    const h = banner.offsetHeight || 42;
+    const maxL = Math.max(8, window.innerWidth - w - 8);
+    const maxT = Math.max(8, window.innerHeight - h - 8);
+    const nl = Math.min(maxL, Math.max(8, origLeft + (cx - inicioX)));
+    const nt = Math.min(maxT, Math.max(8, origTop + (cy - inicioY)));
+    banner.style.left = nl + "px";
+    banner.style.top = nt + "px";
+    bannerRutaPos = { left: nl, top: nt };
+  };
+
+  const finArrastre = () => {
+    if (!arrastrando) return;
+    arrastrando = false;
+    banner.style.cursor = "grab";
+  };
+
+  banner.addEventListener("mousedown", (e) => iniciarArrastre(e.clientX, e.clientY, e.target));
+  window.addEventListener("mousemove", (e) => moverArrastre(e.clientX, e.clientY));
+  window.addEventListener("mouseup", finArrastre);
+
+  banner.addEventListener("touchstart", (e) => {
+    if (e.touches && e.touches[0]) {
+      iniciarArrastre(e.touches[0].clientX, e.touches[0].clientY, e.target);
+    }
+  }, { passive: true });
+  banner.addEventListener("touchmove", (e) => {
+    if (arrastrando && e.touches && e.touches[0]) {
+      e.preventDefault();
+      moverArrastre(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: false });
+  banner.addEventListener("touchend", finArrastre);
 }
 
 function iniciarSeguimientoRutaEnVivo() {
