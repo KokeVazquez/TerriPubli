@@ -3,7 +3,7 @@
 // ==============================================================================================================================
 
 (function () {
-  const APP_VERSION_ACTUAL = "v105";
+  const APP_VERSION_ACTUAL = "v106";
   const extraerNumVersion = (v) => {
     const m = String(v || "").match(/(\d+)/);
     return m ? parseInt(m[1], 10) : 0;
@@ -262,3 +262,137 @@ window.descargarMapaOffline = async function () {
     window.reproducirSonidoClick("success");
   }
 };
+
+
+// --------------------------------------------------------------------------------------
+// Guía / Botón de Instalación PWA (Android 1-toque & iPhone Safari 2 pasos)
+// --------------------------------------------------------------------------------------
+(function () {
+  let deferredPrompt = null;
+
+  function esAppInstalada() {
+    return Boolean(
+      window.TerRosaAndroid ||
+      window.navigator.standalone === true ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+    );
+  }
+
+  window.abrirGuiaInstalacionApp = async function () {
+    if (deferredPrompt) {
+      try {
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        const btnMenu = document.getElementById("btnMenuInstalarApp");
+        if (btnMenu) btnMenu.style.display = "none";
+        return;
+      } catch (e) {}
+    }
+
+    const prev = document.getElementById("modalGuiaInstalarApp");
+    if (prev) prev.remove();
+
+    const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const pasosHtml = esIOS
+      ? `
+        <div style="text-align:left; font-size:13px; color:#334155; display:flex; flex-direction:column; gap:10px; margin-bottom:14px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;">
+            <b>1. Abre en Safari:</b> si abriste el enlace dentro de WhatsApp, toca el ícono de brújula o <i>"Abrir en Safari"</i>.
+          </div>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;">
+            <b>2. Agrega el ícono:</b> toca el botón <b>Compartir</b> (cuadrito con flecha ↑) y elige <b>"Agregar a pantalla de inicio"</b>.
+          </div>
+        </div>
+      `
+      : `
+        <div style="text-align:left; font-size:13px; color:#334155; display:flex; flex-direction:column; gap:10px; margin-bottom:14px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;">
+            <b>1. Abre en Chrome:</b> si estás en el navegador interno de WhatsApp, toca los 3 puntos <b>⋮ → Abrir en Chrome</b>.
+          </div>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;">
+            <b>2. Instala la app:</b> toca los 3 puntos <b>⋮ → "Instalar aplicación"</b> (o <i>"Agregar a la pantalla principal"</i>).
+          </div>
+        </div>
+      `;
+
+    const modal = document.createElement("div");
+    modal.id = "modalGuiaInstalarApp";
+    modal.className = "terrosa-modal-overlay";
+    modal.style.zIndex = "1000012";
+    modal.innerHTML = `
+      <div class="terrosa-modal-card" style="max-width:345px; padding:22px 20px; text-align:center;">
+        <h3 style="margin:0 0 8px 0; font-size:17.5px; font-weight:800; color:#0f172a;">Instalar TerRosa</h3>
+        <p style="font-size:12.5px; color:#64748b; margin:0 0 12px 0;">
+          Ponla en tu pantalla de inicio como aplicación:
+        </p>
+        ${pasosHtml}
+        <button id="btnCerrarGuiaInstalar" style="
+          width:100%; background:linear-gradient(135deg,#2563eb,#1d4ed8); border:none; border-radius:12px;
+          color:#ffffff; font-weight:800; padding:11px; font-size:13.5px; cursor:pointer;
+        ">Entendido</button>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector("#btnCerrarGuiaInstalar").onclick = () => modal.remove();
+  };
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    const btnMenu = document.getElementById("btnMenuInstalarApp");
+    if (btnMenu) btnMenu.style.display = "block";
+  });
+
+  window.addEventListener("load", () => {
+    if (esAppInstalada()) return;
+    const btnMenu = document.getElementById("btnMenuInstalarApp");
+    if (btnMenu) btnMenu.style.display = "block";
+
+    const yaDescartado = localStorage.getItem("terrosa_install_banner_oculto") === "1";
+    const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!esMovil || yaDescartado) return;
+
+    setTimeout(() => {
+      if (esAppInstalada() || document.getElementById("bannerInstalarTerRosa")) return;
+      const pill = document.createElement("div");
+      pill.id = "bannerInstalarTerRosa";
+      pill.style.cssText = `
+        position: fixed;
+        left: 50%;
+        bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%);
+        z-index: 1000001;
+        background: #0f172a;
+        color: #ffffff;
+        padding: 8px 12px;
+        border-radius: 999px;
+        box-shadow: 0 10px 26px rgba(15, 23, 42, 0.32);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      `;
+      pill.innerHTML = `
+        <span style="font-size:12px; font-weight:700; white-space:nowrap;">¿Instalar TerRosa?</span>
+        <button type="button" id="btnPillInstalarAhora" style="
+          background:#2563eb; color:#fff; border:none; border-radius:999px;
+          padding:5px 11px; font-size:11.5px; font-weight:800; cursor:pointer;
+        ">Instalar</button>
+        <button type="button" id="btnPillInstalarCerrar" style="
+          background:#1e293b; color:#cbd5e1; border:none; border-radius:50%;
+          width:24px; height:24px; font-weight:800; cursor:pointer;
+        ">✕</button>
+      `;
+      document.body.appendChild(pill);
+      pill.querySelector("#btnPillInstalarAhora").onclick = () => {
+        pill.remove();
+        window.abrirGuiaInstalacionApp();
+      };
+      pill.querySelector("#btnPillInstalarCerrar").onclick = () => {
+        localStorage.setItem("terrosa_install_banner_oculto", "1");
+        pill.remove();
+      };
+    }, 4500);
+  });
+})();

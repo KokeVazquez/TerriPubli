@@ -2023,6 +2023,28 @@ document.addEventListener('DOMContentLoaded', () => {
         e.stopPropagation();
       });
     }
+
+    const btnEditarTextoEnvio = document.getElementById('btnMenuEditarTextoEnvio');
+    if (btnEditarTextoEnvio) {
+      btnEditarTextoEnvio.addEventListener('click', (e) => {
+        cerrarMenu();
+        if (typeof window.abrirModalEditarTextoEnvio === 'function') {
+          window.abrirModalEditarTextoEnvio();
+        }
+        e.stopPropagation();
+      });
+    }
+
+    const btnInstalarAppMenu = document.getElementById('btnMenuInstalarApp');
+    if (btnInstalarAppMenu) {
+      btnInstalarAppMenu.addEventListener('click', (e) => {
+        cerrarMenu();
+        if (typeof window.abrirGuiaInstalacionApp === 'function') {
+          window.abrirGuiaInstalacionApp();
+        }
+        e.stopPropagation();
+      });
+    }
     if (btnDescargarNotas) {
       btnDescargarNotas.addEventListener('click', (e) => {
         cerrarMenu();
@@ -2246,3 +2268,65 @@ function inicializarSelectorTema() {
 
 
 
+
+
+// Modal de Ajustes: Editar texto de envío de WhatsApp
+window.abrirModalEditarTextoEnvio = function () {
+  const prev = document.getElementById("modalEditarTextoEnvio");
+  if (prev) prev.remove();
+
+  const PLANTILLA_DEFAULT = "📍{saludo}, los territorios para el día de hoy son:\n\n{lista}";
+  const actual = localStorage.getItem("terrosa_plantilla_whatsapp") || PLANTILLA_DEFAULT;
+
+  const modal = document.createElement("div");
+  modal.id = "modalEditarTextoEnvio";
+  modal.className = "terrosa-modal-overlay";
+  modal.style.zIndex = "1000008";
+  modal.innerHTML = `
+    <div class="terrosa-modal-card" style="max-width:360px; padding:22px 20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a;">Editar texto de envío</h3>
+        <button id="cerrarModalTextoEnvioX" class="btn-icon-square">✕</button>
+      </div>
+      <p style="font-size:12px; color:#64748b; margin:0 0 10px 0; line-height:1.4;">
+        Usa <b>{saludo}</b> (cambia solo a Buenos días / tardes / noches) y <b>{lista}</b> (los territorios seleccionados).
+      </p>
+      <textarea id="inputPlantillaWhatsApp" rows="5" style="
+        width:100%; padding:11px 12px; border-radius:12px; border:1.5px solid #cbd5e1;
+        background:#f8fafc; color:#0f172a; font-family:inherit; font-size:13.5px;
+        margin-bottom:12px; resize:vertical; box-sizing:border-box; outline:none;
+      ">${actual.replace(/</g, "&lt;")}</textarea>
+      <div style="display:flex; gap:8px;">
+        <button id="btnRestaurarPlantillaWa" style="
+          background:#f1f5f9; border:none; border-radius:12px; color:#475569;
+          font-weight:700; padding:10px 12px; font-size:12.5px; cursor:pointer;
+        ">Restaurar</button>
+        <button id="btnGuardarPlantillaWa" style="
+          flex:1; background:linear-gradient(135deg,#2563eb,#1d4ed8); border:none; border-radius:12px;
+          color:#fff; font-weight:800; padding:10px 14px; font-size:13.5px; cursor:pointer;
+        ">Guardar texto</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const cerrar = () => { if (document.body.contains(modal)) modal.remove(); };
+  modal.querySelector("#cerrarModalTextoEnvioX").onclick = cerrar;
+  const textarea = modal.querySelector("#inputPlantillaWhatsApp");
+
+  modal.querySelector("#btnRestaurarPlantillaWa").onclick = () => {
+    textarea.value = PLANTILLA_DEFAULT;
+  };
+  modal.querySelector("#btnGuardarPlantillaWa").onclick = () => {
+    const val = textarea.value.trim();
+    if (!val) {
+      localStorage.removeItem("terrosa_plantilla_whatsapp");
+    } else {
+      localStorage.setItem("terrosa_plantilla_whatsapp", val);
+    }
+    cerrar();
+    if (typeof window.mostrarToastDiscreto === "function") {
+      window.mostrarToastDiscreto("Texto de envío guardado");
+    }
+  };
+};

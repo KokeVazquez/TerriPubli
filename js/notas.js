@@ -580,10 +580,16 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
           <input type="text" id="revDireccion" placeholder="Escribe aquí..." style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:16px; box-sizing:border-box; outline:none; background:#f8fafc;" />
         </div>
 
-        <!-- Fecha primera visita -->
-        <div>
-          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Fecha de visita</label>
-          <input type="date" id="revFechaVisita" value="${fechaHoy}" style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:16px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+        <!-- Fecha primera visita y Próxima visita -->
+        <div style="display:flex; gap:8px;">
+          <div style="flex:1;">
+            <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Fecha de visita</label>
+            <input type="date" id="revFechaVisita" value="${fechaHoy}" style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:14.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+          </div>
+          <div style="flex:1;">
+            <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Próxima (opcional)</label>
+            <input type="date" id="revFechaProxima" value="" style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:14.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+          </div>
         </div>
 
         <!-- Tema platicado / Publicación dejada -->
@@ -681,6 +687,7 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
 
     const direccion = modal.querySelector("#revDireccion").value.trim();
     const fecha = modal.querySelector("#revFechaVisita").value || fechaHoy;
+    const fechaProxima = (modal.querySelector("#revFechaProxima") && modal.querySelector("#revFechaProxima").value) || "";
     const notas = modal.querySelector("#revNotasConversacion").value.trim();
 
     const nuevaRevisita = {
@@ -694,6 +701,7 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
       lat: revLat,
       lng: revLng,
       fechaCreacion: fecha,
+      fechaProxima: fechaProxima,
       visitas: [
         {
           fecha: fecha,
@@ -744,9 +752,15 @@ window.abrirModalAgregarVisita = function (revisitaId, onGuardado) {
       </div>
 
       <div style="display:flex; flex-direction:column; gap:12px;">
-        <div>
-          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Fecha</label>
-          <input type="date" id="inputFechaNuevaVisita" value="${fechaHoy}" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+        <div style="display:flex; gap:8px;">
+          <div style="flex:1;">
+            <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Fecha</label>
+            <input type="date" id="inputFechaNuevaVisita" value="${fechaHoy}" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+          </div>
+          <div style="flex:1;">
+            <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Próxima (opc.)</label>
+            <input type="date" id="inputFechaProximaVisita" value="${escaparTexto(rev.fechaProxima || "")}" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+          </div>
         </div>
 
         <div>
@@ -771,6 +785,7 @@ window.abrirModalAgregarVisita = function (revisitaId, onGuardado) {
 
   modal.querySelector("#btnGuardarVisitaItem").onclick = () => {
     const fecha = modal.querySelector("#inputFechaNuevaVisita").value || fechaHoy;
+    const fechaProxima = (modal.querySelector("#inputFechaProximaVisita") && modal.querySelector("#inputFechaProximaVisita").value) || "";
     const notas = modal.querySelector("#inputNotasNuevaVisita").value.trim();
 
     if (!notas) {
@@ -781,6 +796,7 @@ window.abrirModalAgregarVisita = function (revisitaId, onGuardado) {
 
     if (!Array.isArray(rev.visitas)) rev.visitas = [];
     rev.visitas.unshift({ fecha, notas });
+    rev.fechaProxima = fechaProxima;
     rev.ultimaActualizacion = new Date().toISOString();
 
     window.guardarRevisitasLocales(lista);
@@ -1058,11 +1074,45 @@ function abrirModalTodasNotas() {
     }
   };
 
+  let filtroAgendaRevisitas = "todas"; // "todas" | "hoy" | "semana"
+
   function renderizarContenido() {
     cont.innerHTML = "";
 
     if (pestanaActiva === "revisitas") {
+      const hoyISO = obtenerFechaLocalISO();
+      const dSem = new Date();
+      dSem.setDate(dSem.getDate() + 7);
+      const semanaISO = `${dSem.getFullYear()}-${String(dSem.getMonth() + 1).padStart(2, "0")}-${String(dSem.getDate()).padStart(2, "0")}`;
+
+      const barraAgenda = document.createElement("div");
+      barraAgenda.style.cssText = "display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;";
+      [["todas", "Todas"], ["hoy", "Hoy"], ["semana", "Esta semana"]].forEach(([val, lbl]) => {
+        const activo = filtroAgendaRevisitas === val;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = lbl;
+        b.style.cssText = `
+          border:1px solid ${activo ? "#2563eb" : "#cbd5e1"};
+          background:${activo ? "#2563eb" : "transparent"};
+          color:${activo ? "#ffffff" : "#475569"};
+          border-radius:999px; padding:4px 11px; font-size:11.5px; font-weight:700; cursor:pointer;
+        `;
+        b.onclick = () => {
+          filtroAgendaRevisitas = val;
+          renderizarContenido();
+        };
+        barraAgenda.appendChild(b);
+      });
+      cont.appendChild(barraAgenda);
+
       let revisitas = window.obtenerRevisitasLocales();
+
+      if (filtroAgendaRevisitas === "hoy") {
+        revisitas = revisitas.filter(r => r.fechaProxima && r.fechaProxima <= hoyISO);
+      } else if (filtroAgendaRevisitas === "semana") {
+        revisitas = revisitas.filter(r => r.fechaProxima && r.fechaProxima <= semanaISO);
+      }
 
       if (busquedaTexto) {
         revisitas = revisitas.filter(r => {
@@ -1120,6 +1170,7 @@ function abrirModalTodasNotas() {
             </div>
             <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0;">
               <span class="revisita-badge-territorio">${escaparTexto(rev.tituloCuadra || rev.territorioId)}</span>
+              ${rev.fechaProxima ? `<span style="font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:6px; background:${rev.fechaProxima <= hoyISO ? '#fee2e2' : '#dbeafe'}; color:${rev.fechaProxima <= hoyISO ? '#dc2626' : '#1d4ed8'};">Próx: ${escaparTexto(rev.fechaProxima)}</span>` : ""}
               ${distanciaBadge}
             </div>
           </div>

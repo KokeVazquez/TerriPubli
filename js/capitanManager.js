@@ -4852,10 +4852,35 @@ ${lineas.join("\n")}`;
         };
       }
 
+      const chkCompartirLink = document.getElementById("chkSemaforoCompartirLink");
+      if (chkCompartirLink) {
+        chkCompartirLink.checked = localStorage.getItem("terrosa_semaforo_compartir_link") === "true";
+        chkCompartirLink.onchange = () => {
+          localStorage.setItem("terrosa_semaforo_compartir_link", chkCompartirLink.checked ? "true" : "false");
+        };
+      }
+
       const btnCompartirWa = document.getElementById("btnCompartirHoyWhatsApp");
       if (btnCompartirWa) {
         btnCompartirWa.onclick = () => {
           const formatearTerrBold = (n) => (String(n).toLowerCase() === "negocios" ? "*Territorio Negocios*" : `*Territorio #${n}*`);
+          const horaActual = new Date().getHours();
+          const saludo = horaActual < 12 ? "Buenos días" : (horaActual < 19 ? "Buenas tardes" : "Buenas noches");
+          const incluirLink = chkCompartirLink ? chkCompartirLink.checked : (localStorage.getItem("terrosa_semaforo_compartir_link") === "true");
+          const PLANTILLA_DEFAULT = "📍{saludo}, los territorios para el día de hoy son:\n\n{lista}";
+          const plantilla = localStorage.getItem("terrosa_plantilla_whatsapp") || PLANTILLA_DEFAULT;
+
+          const armarMensaje = (listaTexto, urlApp) => {
+            let msg = plantilla
+              .replace(/\{saludo\}/gi, saludo)
+              .replace(/\{lista\}/gi, listaTexto);
+            if (/\{link\}/i.test(msg)) {
+              msg = msg.replace(/\{link\}/gi, incluirLink ? urlApp : "").replace(/\n{3,}/g, "\n\n").trim();
+            } else if (incluirLink && urlApp) {
+              msg = `${msg.trim()}\n\n${urlApp}`;
+            }
+            return msg;
+          };
 
           if (modoSemaforo === "cuadras") {
             if (cuadrasSeleccionadasHoy.size === 0) {
@@ -4873,24 +4898,21 @@ ${lineas.join("\n")}`;
               return (isNaN(na) || isNaN(nb)) ? a.localeCompare(b) : na - nb;
             });
 
-            let texto = "";
+            const lineas = numsOrd.map(n => {
+              const cs = porTerr.get(n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+              const txtC = cs.length === 1 ? `Cuadra ${cs[0]}` : `Cuadras ${cs.join(", ")}`;
+              return `* ${formatearTerrBold(n)} (${txtC})`;
+            });
             let urlApp = "";
             if (numsOrd.length === 1) {
               const n = numsOrd[0];
               const cs = porTerr.get(n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-              const txtC = cs.length === 1 ? `Cuadra ${cs[0]}` : `Cuadras ${cs.join(", ")}`;
               const param = cs.length === 1 ? `?t=${encodeURIComponent(n)}&c=${encodeURIComponent(cs[0])}` : `?terr=${encodeURIComponent(n)}`;
               urlApp = `https://kokevazquez.github.io/TerriPubli/${param}`;
-              texto = `Buenos días, el territorio asignado para hoy es: ${formatearTerrBold(n)} (${txtC})\n${urlApp}`;
             } else {
-              const partes = numsOrd.map(n => {
-                const cs = porTerr.get(n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-                const txtC = cs.length === 1 ? `Cuadra ${cs[0]}` : `Cuadras ${cs.join(", ")}`;
-                return `${formatearTerrBold(n)} (${txtC})`;
-              });
               urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${numsOrd.join(",")}`;
-              texto = `Buenos días, los territorios asignados para hoy son: ${partes.join(", ")}\n${urlApp}`;
             }
+            const texto = armarMensaje(lineas.join("\n\n"), urlApp);
             window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
             return;
           }
@@ -4908,9 +4930,8 @@ ${lineas.join("\n")}`;
           }
 
           const urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${arr.join(",")}`;
-          const texto = arr.length === 1
-            ? `Buenos días, el territorio asignado para hoy es: ${formatearTerrBold(arr[0])}\n${urlApp}`
-            : `Buenos días, los territorios asignados para hoy son: ${arr.map(formatearTerrBold).join(", ")}\n${urlApp}`;
+          const listaTexto = arr.map(n => `* ${formatearTerrBold(n)}`).join("\n\n");
+          const texto = armarMensaje(listaTexto, urlApp);
           window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
         };
       }

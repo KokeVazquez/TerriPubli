@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
 
   <!-- Estilos del Proyecto Modularizados -->
-  <link rel="stylesheet" href="css/styles.css?v=105" />
+  <link rel="stylesheet" href="css/styles.css?v=106" />
 </head>
 
 <body>
@@ -114,7 +114,11 @@
         <span class="chip-vacio">Toca territorios para agregar</span>
       </div>
     </div>
-    <div class="semaforo-acciones">
+    <div class="semaforo-acciones" style="display:flex; flex-direction:column; gap:7px;">
+      <label class="semaforo-switch-link" style="display:flex; align-items:center; justify-content:space-between; font-size:12px; font-weight:700; color:#475569; cursor:pointer; user-select:none; padding:2px 2px;">
+        <span>Compartir link</span>
+        <input type="checkbox" id="chkSemaforoCompartirLink" style="width:16px; height:16px; accent-color:#2563eb; cursor:pointer;" />
+      </label>
       <button type="button" id="btnCompartirHoyWhatsApp" class="btn-compartir-hoy">
         Compartir por WhatsApp
       </button>
@@ -191,7 +195,11 @@
           <button id="btnMenuDescargarNotas">Descargar copia de notas</button>
           <button id="btnMenuRestaurarNotas">Restaurar copia de notas</button>
           <button id="btnMenuMapaOffline">Descargar mapa sin internet</button>
+          <button id="btnMenuInstalarApp" style="display:none;">Instalar app en teléfono</button>
           <input type="file" id="inputArchivoRestaurarNotas" accept=".json" style="display:none;" />
+          <div class="menu-panel-divider"></div>
+          <div class="menu-panel-section-title">Ajustes</div>
+          <button id="btnMenuEditarTextoEnvio">Editar texto de envío</button>
           <div class="menu-panel-divider"></div>
           <button id="btnMenuCompartirApp">Compartir enlace</button>
           <button id="btnMenuLimpiarDatos">Borrar datos locales</button>
@@ -455,15 +463,15 @@
   <!-- 3. Administrador e inicializador de territorios y área grande -->
   <script src="js/territoriosManager.js?v=100"></script>
   <!-- 3.5 Sincronización en la nube (Supabase) -->
-  <script src="js/cloudSync.js?v=105"></script>
+  <script src="js/cloudSync.js?v=106"></script>
   <!-- 4. Gestión de notas globales, modal y edición -->
-  <script src="js/notas.js?v=105"></script>
+  <script src="js/notas.js?v=106"></script>
   <!-- 5. Módulo de Capitanes y Aprobaciones S-13 -->
-  <script src="js/capitanManager.js?v=105"></script>
+  <script src="js/capitanManager.js?v=106"></script>
   <!-- 6. Aplicación principal (interfaz, mapa, geolocalización) -->
-  <script src="js/app.js?v=105"></script>
+  <script src="js/app.js?v=106"></script>
   <!-- 7. Registro de Service Worker (PWA) -->
-  <script src="js/pwa.js?v=105"></script>
+  <script src="js/pwa.js?v=106"></script>
 </body>
 
 </html>
