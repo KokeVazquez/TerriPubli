@@ -310,6 +310,9 @@
       if (typeof window.refrescarIndicadoresNotas === "function") {
         window.refrescarIndicadoresNotas();
       }
+      if (typeof window.verificarAlarmaRevisitasHoy === "function") {
+        window.verificarAlarmaRevisitasHoy();
+      }
       if (!silencioso && typeof window.mostrarToastDiscreto === "function") {
         window.mostrarToastDiscreto("Datos sincronizados con la nube");
       }

@@ -151,6 +151,105 @@ window.guardarRevisitasLocales = function (arr) {
   if (typeof window.refrescarIndicadoresNotas === "function") {
     window.refrescarIndicadoresNotas();
   }
+  if (typeof window.actualizarBadgeAlarmaRevisitas === "function") {
+    window.actualizarBadgeAlarmaRevisitas();
+  }
+};
+
+function sumarDiasISO(dias) {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function formatearFechaNatural(iso) {
+  if (!iso) return "";
+  const hoy = obtenerFechaLocalISO();
+  const [y1, m1, d1] = hoy.split("-").map(Number);
+  const [y2, m2, d2] = iso.split("-").map(Number);
+  if (!y2 || !m2 || !d2) return iso;
+  const tHoy = new Date(y1, m1 - 1, d1).getTime();
+  const tObj = new Date(y2, m2 - 1, d2).getTime();
+  const diff = Math.round((tObj - tHoy) / 86400000);
+  if (diff === 0) return "Hoy";
+  if (diff === 1) return "Mañana";
+  if (diff > 1 && diff <= 7) return `En ${diff} días`;
+  if (diff === -1) return "Ayer (atrasada)";
+  if (diff < -1) return `Hace ${Math.abs(diff)} días (atrasada)`;
+  try {
+    return new Date(y2, m2 - 1, d2).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+  } catch (e) {
+    return iso;
+  }
+}
+
+window.actualizarBadgeAlarmaRevisitas = function () {
+  const btn = document.getElementById("btnMostrarTodasNotas");
+  if (!btn) return;
+  const hoy = obtenerFechaLocalISO();
+  const pendientesHoy = (window.obtenerRevisitasLocales() || []).filter(r => r.fechaProxima && r.fechaProxima <= hoy).length;
+
+  let badge = btn.querySelector(".badge-alarma-revisitas");
+  if (pendientesHoy > 0) {
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "badge-alarma-revisitas";
+      badge.style.cssText = "background:#dc2626; color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:1px 5px; margin-left:3px; line-height:1.2;";
+      btn.appendChild(badge);
+    }
+    badge.textContent = String(pendientesHoy);
+  } else if (badge) {
+    badge.remove();
+  }
+};
+
+window.verificarAlarmaRevisitasHoy = function () {
+  window.actualizarBadgeAlarmaRevisitas();
+  const hoy = obtenerFechaLocalISO();
+  if (localStorage.getItem("terrosa_alarma_rev_fecha") === hoy) return;
+  const pendientes = (window.obtenerRevisitasLocales() || []).filter(r => r.fechaProxima && r.fechaProxima <= hoy);
+  if (pendientes.length === 0) return;
+  localStorage.setItem("terrosa_alarma_rev_fecha", hoy);
+
+  if (document.getElementById("bannerAlarmaRevisitasHoy")) return;
+  const banner = document.createElement("div");
+  banner.id = "bannerAlarmaRevisitasHoy";
+  banner.style.cssText = `
+    position: fixed;
+    left: 50%;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 1000003;
+    background: #0f172a;
+    color: #ffffff;
+    padding: 9px 12px;
+    border-radius: 999px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.34);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 24px);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  `;
+  const txt = pendientes.length === 1 ? "Tienes 1 revisita para hoy" : `Tienes ${pendientes.length} revisitas para hoy`;
+  banner.innerHTML = `
+    <span style="width:8px; height:8px; border-radius:50%; background:#f59e0b; flex-shrink:0;"></span>
+    <span style="font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${txt}</span>
+    <button type="button" id="btnVerAlarmaRevHoy" style="
+      background:#2563eb; color:#fff; border:none; border-radius:999px;
+      padding:5px 11px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;
+    ">Ver</button>
+    <button type="button" id="btnCerrarAlarmaRevHoy" style="
+      background:#1e293b; color:#cbd5e1; border:none; border-radius:50%;
+      width:24px; height:24px; font-weight:800; cursor:pointer; flex-shrink:0;
+    ">✕</button>
+  `;
+  document.body.appendChild(banner);
+  banner.querySelector("#btnVerAlarmaRevHoy").onclick = () => {
+    banner.remove();
+    abrirModalTodasNotas("hoy");
+  };
+  banner.querySelector("#btnCerrarAlarmaRevHoy").onclick = () => banner.remove();
 };
 
 // --------------------------------------------------------------------------------------
@@ -528,7 +627,7 @@ async function obtenerDireccionDesdeCoordenadas(lat, lng) {
 // --------------------------------------------------------------------------------------
 // Modal: Crear Nueva Revisita
 // --------------------------------------------------------------------------------------
-window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra, lat, lng) {
+window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra, lat, lng, onGuardadoCb) {
   if (typeof window.reproducirSonidoClick === "function") {
     window.reproducirSonidoClick("tap");
   }
@@ -537,31 +636,65 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
   if (prevModal) prevModal.remove();
 
   const fechaHoy = obtenerFechaLocalISO();
+  const modoLibre = !territorioId || !cuadraId;
+
+  // Preparar selector de territorio y cuadra cuando se abre desde "+ Nueva"
+  let selectoresUbicacionHtml = "";
+  if (modoLibre) {
+    const uInfo = window.userCurrentLocation && window.userCurrentLocation.info;
+    const defT = (uInfo && uInfo.territorioId) || "";
+    const defC = (uInfo && uInfo.cuadraId) || "";
+    const terrs = Array.isArray(window.todosLosTerritorios) ? window.todosLosTerritorios : [];
+    const optsT = terrs.map(t => {
+      const n = String(t._id || "").replace(/^territorio/i, "Territorio ");
+      return `<option value="${escaparTexto(t._id)}" ${t._id === defT ? "selected" : ""}>${escaparTexto(n)}</option>`;
+    }).join("");
+    selectoresUbicacionHtml = `
+      <div style="display:flex; gap:8px;">
+        <div style="flex:1;">
+          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Territorio *</label>
+          <select id="revSelectTerritorioLibre" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;">
+            <option value="">Elige territorio...</option>
+            ${optsT}
+          </select>
+        </div>
+        <div style="flex:1;">
+          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Cuadra *</label>
+          <select id="revSelectCuadraLibre" data-def="${escaparTexto(defC)}" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;">
+            <option value="">Cuadra...</option>
+          </select>
+        </div>
+      </div>
+    `;
+  }
 
   const modal = document.createElement("div");
   modal.id = "modalCrearRevisita";
   modal.className = "terrosa-modal-overlay";
+  modal.style.zIndex = "1000004";
 
   modal.innerHTML = `
-    <div class="terrosa-modal-card" style="max-width:360px; max-height:calc(var(--vvh, 100dvh) - 24px); display:flex; flex-direction:column; padding:20px 18px; box-sizing:border-box;">
+    <div class="terrosa-modal-card" style="max-width:365px; max-height:calc(var(--vvh, 100dvh) - 24px); display:flex; flex-direction:column; padding:20px 18px; box-sizing:border-box;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-shrink:0;">
         <div>
           <h3 style="margin:0; font-size:17.5px; font-weight:800; color:#0f172a;">Nueva Revisita</h3>
-          <span style="font-size:12px; font-weight:700; color:#2563eb;">${escaparTexto(tituloCuadra || "Cuadra")}</span>
+          <span style="font-size:12px; font-weight:700; color:#2563eb;">${modoLibre ? "Elige ubicación o usa tu GPS" : escaparTexto(tituloCuadra || "Cuadra")}</span>
         </div>
         <button id="btnCerrarCrearRevisita" class="btn-icon-square">✕</button>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:11px; flex:1; min-height:0; overflow-y:auto; padding-right:2px; -webkit-overflow-scrolling:touch;">
+        ${selectoresUbicacionHtml}
+
         <!-- Nombre de la persona -->
         <div>
-          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Nombre de la persona / Familia *</label>
-          <input type="text" id="revNombrePersona" placeholder="Escribe aquí..." style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:16px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">¿A quién visitaste? *</label>
+          <input type="text" id="revNombrePersona" placeholder="Nombre de la persona o familia..." style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:15px; box-sizing:border-box; outline:none; background:#f8fafc;" />
         </div>
 
         <!-- Categoría / Tipo de persona -->
         <div>
-          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Categoría</label>
+          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">¿Quién es?</label>
           <div class="chips-categoria-container" id="revChipsCategoria">
             <button type="button" class="chip-categoria seleccionado" data-cat="Hombre">Hombre</button>
             <button type="button" class="chip-categoria" data-cat="Mujer">Mujer</button>
@@ -571,31 +704,42 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
           </div>
         </div>
 
-        <!-- Dirección y Número Exterior -->
+        <!-- Calle y Número de casa -->
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <label style="font-size:12px; font-weight:700; color:#475569;">Dirección / Calle y Número</label>
-            <button type="button" id="btnAutollenarGpsRev" style="background:none; border:none; color:#2563eb; font-size:11.5px; font-weight:700; cursor:pointer; padding:0;">Usar mi GPS</button>
+            <label style="font-size:12px; font-weight:700; color:#475569;">Calle y número de casa</label>
+            <button type="button" id="btnAutollenarGpsRev" style="background:none; border:none; color:#2563eb; font-size:11.5px; font-weight:700; cursor:pointer; padding:0;">Detectar con GPS</button>
           </div>
-          <input type="text" id="revDireccion" placeholder="Escribe aquí..." style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:16px; box-sizing:border-box; outline:none; background:#f8fafc;" />
-        </div>
-
-        <!-- Fecha primera visita y Próxima visita -->
-        <div style="display:flex; gap:8px;">
-          <div style="flex:1;">
-            <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Fecha de visita</label>
-            <input type="date" id="revFechaVisita" value="${fechaHoy}" style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:14.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
-          </div>
-          <div style="flex:1;">
-            <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Próxima (opcional)</label>
-            <input type="date" id="revFechaProxima" value="" style="width:100%; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:14.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="revDireccion" placeholder="Nombre de la calle..." style="flex:2; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:14.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+            <input type="text" id="revNumeroCasa" placeholder="# Casa" style="flex:1; min-width:80px; height:40px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 10px; font-size:14.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
           </div>
         </div>
 
-        <!-- Tema platicado / Publicación dejada -->
+        <!-- Tema platicado -->
         <div>
-          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">¿De qué hablaron? / Pregunta pendiente</label>
-          <textarea id="revNotasConversacion" rows="3" placeholder="Escribe aquí..." style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid #cbd5e1; font-size:16px; box-sizing:border-box; outline:none; background:#f8fafc; resize:none; font-family:inherit;"></textarea>
+          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">¿De qué hablaron?</label>
+          <textarea id="revNotasConversacion" rows="3" placeholder="Tema, publicación o pregunta pendiente..." style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid #cbd5e1; font-size:14.5px; box-sizing:border-box; outline:none; background:#f8fafc; resize:none; font-family:inherit;"></textarea>
+        </div>
+
+        <!-- Programar cuándo regresar -->
+        <div>
+          <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:5px;">¿Cuándo quieres regresar?</label>
+          <div style="display:flex; gap:6px; margin-bottom:7px; flex-wrap:wrap;" id="revChipsProxima">
+            <button type="button" class="chip-categoria" data-dias="1">Mañana</button>
+            <button type="button" class="chip-categoria" data-dias="3">En 3 días</button>
+            <button type="button" class="chip-categoria" data-dias="7">En 7 días</button>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <div style="flex:1;">
+              <label style="font-size:11px; font-weight:600; color:#64748b; display:block; margin-bottom:2px;">Visitado hoy</label>
+              <input type="date" id="revFechaVisita" value="${fechaHoy}" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 8px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+            </div>
+            <div style="flex:1;">
+              <label style="font-size:11px; font-weight:600; color:#64748b; display:block; margin-bottom:2px;">Regresar el día</label>
+              <input type="date" id="revFechaProxima" value="" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 8px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -618,13 +762,51 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
 
   // Selección de chip de categoría
   let categoriaSeleccionada = "Hombre";
-  modal.querySelectorAll(".chip-categoria").forEach(chip => {
+  modal.querySelectorAll("#revChipsCategoria .chip-categoria").forEach(chip => {
     chip.onclick = () => {
-      modal.querySelectorAll(".chip-categoria").forEach(c => c.classList.remove("seleccionado"));
+      modal.querySelectorAll("#revChipsCategoria .chip-categoria").forEach(c => c.classList.remove("seleccionado"));
       chip.classList.add("seleccionado");
       categoriaSeleccionada = chip.getAttribute("data-cat");
     };
   });
+
+  // Chips rápidos de próxima visita
+  const inputProx = modal.querySelector("#revFechaProxima");
+  modal.querySelectorAll("#revChipsProxima .chip-categoria").forEach(chip => {
+    chip.onclick = () => {
+      modal.querySelectorAll("#revChipsProxima .chip-categoria").forEach(c => c.classList.remove("seleccionado"));
+      chip.classList.add("seleccionado");
+      const dias = parseInt(chip.getAttribute("data-dias") || "1", 10);
+      if (inputProx) inputProx.value = sumarDiasISO(dias);
+    };
+  });
+
+  // Poblar cuadras en modo libre
+  if (modoLibre) {
+    const selT = modal.querySelector("#revSelectTerritorioLibre");
+    const selC = modal.querySelector("#revSelectCuadraLibre");
+    const poblarCuadras = (tId) => {
+      if (!selC) return;
+      const defC = selC.getAttribute("data-def") || "";
+      selC.innerHTML = `<option value="">Cuadra...</option>`;
+      const terrs = Array.isArray(window.todosLosTerritorios) ? window.todosLosTerritorios : [];
+      const grp = terrs.find(t => t._id === tId);
+      if (grp) {
+        grp.eachLayer(pol => {
+          const lbl = pol._label ? `Cuadra ${pol._label}` : (pol._id || "Cuadra");
+          const opt = document.createElement("option");
+          opt.value = pol._id;
+          opt.textContent = lbl;
+          if (pol._id === defC) opt.selected = true;
+          selC.appendChild(opt);
+        });
+      }
+    };
+    if (selT) {
+      if (selT.value) poblarCuadras(selT.value);
+      selT.onchange = () => poblarCuadras(selT.value);
+    }
+  }
 
   // Usar GPS si está disponible
   let revLat = lat || (window.userCurrentLocation ? window.userCurrentLocation.lat : null);
@@ -685,21 +867,57 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
       return;
     }
 
-    const direccion = modal.querySelector("#revDireccion").value.trim();
+    let tFinal = territorioId;
+    let cFinal = cuadraId;
+    let titFinal = tituloCuadra;
+    let latFinal = revLat;
+    let lngFinal = revLng;
+
+    if (modoLibre) {
+      const selT = modal.querySelector("#revSelectTerritorioLibre");
+      const selC = modal.querySelector("#revSelectCuadraLibre");
+      tFinal = selT ? selT.value : "";
+      cFinal = selC ? selC.value : "";
+      if (!tFinal || !cFinal) {
+        window.mostrarToastDiscreto("Selecciona el territorio y la cuadra");
+        return;
+      }
+      const tNom = String(tFinal).replace(/^territorio/i, "Territorio ");
+      const cNom = selC && selC.selectedOptions[0] ? selC.selectedOptions[0].textContent : cFinal;
+      titFinal = `${tNom}, ${cNom}`;
+      if (!latFinal || !lngFinal) {
+        const grp = (window.todosLosTerritorios || []).find(t => t._id === tFinal);
+        if (grp) {
+          grp.eachLayer(pol => {
+            if (pol._id === cFinal && pol.getBounds) {
+              const ctr = pol.getBounds().getCenter();
+              latFinal = ctr.lat;
+              lngFinal = ctr.lng;
+            }
+          });
+        }
+      }
+    }
+
+    const calle = modal.querySelector("#revDireccion").value.trim();
+    const numCasa = (modal.querySelector("#revNumeroCasa") && modal.querySelector("#revNumeroCasa").value.trim()) || "";
+    const direccion = numCasa ? (calle ? `${calle} #${numCasa}` : `#${numCasa}`) : calle;
     const fecha = modal.querySelector("#revFechaVisita").value || fechaHoy;
     const fechaProxima = (modal.querySelector("#revFechaProxima") && modal.querySelector("#revFechaProxima").value) || "";
     const notas = modal.querySelector("#revNotasConversacion").value.trim();
 
     const nuevaRevisita = {
       id: "rev_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7),
-      territorioId: territorioId,
-      cuadraId: cuadraId,
-      tituloCuadra: tituloCuadra,
+      territorioId: tFinal,
+      cuadraId: cFinal,
+      tituloCuadra: titFinal,
       nombre: nombre,
       categoria: categoriaSeleccionada,
+      calle: calle,
+      numCasa: numCasa,
       direccion: direccion,
-      lat: revLat,
-      lng: revLng,
+      lat: latFinal,
+      lng: lngFinal,
       fechaCreacion: fecha,
       fechaProxima: fechaProxima,
       visitas: [
@@ -723,6 +941,7 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
 
     cerrar();
     window.mostrarToastDiscreto(`Revisita de "${nombre}" guardada con éxito`, "");
+    if (typeof onGuardadoCb === "function") onGuardadoCb();
   };
 };
 
@@ -977,7 +1196,7 @@ window.abrirModalRespaldarRevisitas = function (onRestaurado) {
 // --------------------------------------------------------------------------------------
 // Modal Principal: "Mis Revisitas y Notas" (con Pestañas, Búsqueda y Proximidad GPS)
 // --------------------------------------------------------------------------------------
-function abrirModalTodasNotas() {
+function abrirModalTodasNotas(filtroInicial = "todas") {
   if (typeof window.reproducirSonidoClick === "function") {
     window.reproducirSonidoClick("tap");
   }
@@ -993,7 +1212,7 @@ function abrirModalTodasNotas() {
 
   modal.innerHTML = `
     <div class="terrosa-modal-card terrosa-modal-large" style="max-height:88vh; display:flex; flex-direction:column; padding:18px 16px;">
-      <!-- Header Superior con Tabs y Respaldar -->
+      <!-- Header Superior con Tabs, + Nueva y Respaldar -->
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-shrink:0;">
         <div style="display:flex; gap:8px;">
           <button id="tabBtnRevisitas" class="filtro-pildora-btn" style="background:#2563eb; color:#ffffff; border-color:#2563eb; font-size:13px; height:34px; padding:0 14px;">
@@ -1004,6 +1223,7 @@ function abrirModalTodasNotas() {
           </button>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
+          <button id="btnNuevaRevisitaDirecta" style="height:34px; padding:0 11px; border-radius:10px; border:none; background:#16a34a; color:#fff; font-size:12px; font-weight:800; cursor:pointer;">+ Nueva</button>
           <button id="btnRespaldarRevisitas" class="btn-icon-square" title="Respaldar, compartir o restaurar revisitas" style="width:34px; height:34px;"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg></button>
           <button id="btnCerrarModalNotasGen" class="btn-icon-square" style="width:34px; height:34px;">✕</button>
         </div>
@@ -1031,6 +1251,14 @@ function abrirModalTodasNotas() {
   if (btnRespaldar) {
     btnRespaldar.onclick = () => {
       window.abrirModalRespaldarRevisitas(renderizarContenido);
+    };
+  }
+  const btnNuevaRevDir = modal.querySelector("#btnNuevaRevisitaDirecta");
+  if (btnNuevaRevDir) {
+    btnNuevaRevDir.onclick = () => {
+      window.abrirModalCrearRevisita(null, null, null, null, null, () => {
+        renderizarContenido();
+      });
     };
   }
 
@@ -1074,7 +1302,7 @@ function abrirModalTodasNotas() {
     }
   };
 
-  let filtroAgendaRevisitas = "todas"; // "todas" | "hoy" | "semana"
+  let filtroAgendaRevisitas = filtroInicial || "todas"; // "todas" | "hoy" | "semana" | "cerca"
 
   function renderizarContenido() {
     cont.innerHTML = "";
@@ -1084,10 +1312,17 @@ function abrirModalTodasNotas() {
       const dSem = new Date();
       dSem.setDate(dSem.getDate() + 7);
       const semanaISO = `${dSem.getFullYear()}-${String(dSem.getMonth() + 1).padStart(2, "0")}-${String(dSem.getDate()).padStart(2, "0")}`;
+      const todasRev = window.obtenerRevisitasLocales();
+      const conteoHoy = todasRev.filter(r => r.fechaProxima && r.fechaProxima <= hoyISO).length;
 
       const barraAgenda = document.createElement("div");
       barraAgenda.style.cssText = "display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;";
-      [["todas", "Todas"], ["hoy", "Hoy"], ["semana", "Esta semana"]].forEach(([val, lbl]) => {
+      [
+        ["todas", "Todas"],
+        ["hoy", conteoHoy > 0 ? `Para hoy (${conteoHoy})` : "Para hoy"],
+        ["semana", "Esta semana"],
+        ["cerca", "Cerca de mí"]
+      ].forEach(([val, lbl]) => {
         const activo = filtroAgendaRevisitas === val;
         const b = document.createElement("button");
         b.type = "button";
@@ -1106,12 +1341,25 @@ function abrirModalTodasNotas() {
       });
       cont.appendChild(barraAgenda);
 
-      let revisitas = window.obtenerRevisitasLocales();
+      let revisitas = todasRev;
 
       if (filtroAgendaRevisitas === "hoy") {
         revisitas = revisitas.filter(r => r.fechaProxima && r.fechaProxima <= hoyISO);
       } else if (filtroAgendaRevisitas === "semana") {
         revisitas = revisitas.filter(r => r.fechaProxima && r.fechaProxima <= semanaISO);
+      } else if (filtroAgendaRevisitas === "cerca") {
+        if (window.userCurrentLocation && window.userCurrentLocation.lat && typeof turf !== "undefined") {
+          revisitas = revisitas.filter(r => {
+            if (!r.lat || !r.lng) return false;
+            const dKm = turf.distance(
+              turf.point([window.userCurrentLocation.lon, window.userCurrentLocation.lat]),
+              turf.point([r.lng, r.lat])
+            );
+            return dKm <= 0.6;
+          });
+        } else {
+          window.mostrarToastDiscreto("Activa tu ubicación GPS para ver revisitas cercanas");
+        }
       }
 
       if (busquedaTexto) {
@@ -1170,7 +1418,7 @@ function abrirModalTodasNotas() {
             </div>
             <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0;">
               <span class="revisita-badge-territorio">${escaparTexto(rev.tituloCuadra || rev.territorioId)}</span>
-              ${rev.fechaProxima ? `<span style="font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:6px; background:${rev.fechaProxima <= hoyISO ? '#fee2e2' : '#dbeafe'}; color:${rev.fechaProxima <= hoyISO ? '#dc2626' : '#1d4ed8'};">Próx: ${escaparTexto(rev.fechaProxima)}</span>` : ""}
+              ${rev.fechaProxima ? `<span style="font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:6px; background:${rev.fechaProxima <= hoyISO ? '#fee2e2' : '#dbeafe'}; color:${rev.fechaProxima <= hoyISO ? '#dc2626' : '#1d4ed8'};">Regresar: ${escaparTexto(formatearFechaNatural(rev.fechaProxima))}</span>` : ""}
               ${distanciaBadge}
             </div>
           </div>
@@ -1750,3 +1998,12 @@ window.mostrarDetalleCasaMarcada = function (casaId) {
     }
   };
 };
+
+
+window.addEventListener("load", () => {
+  setTimeout(() => {
+    if (typeof window.verificarAlarmaRevisitasHoy === "function") {
+      window.verificarAlarmaRevisitasHoy();
+    }
+  }, 2400);
+});
