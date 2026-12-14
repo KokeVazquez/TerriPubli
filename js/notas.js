@@ -737,7 +737,16 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
             </div>
             <div style="flex:1;">
               <label style="font-size:11px; font-weight:600; color:#64748b; display:block; margin-bottom:2px;">Regresar el día</label>
-              <input type="date" id="revFechaProxima" value="" style="width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 8px; font-size:13.5px; box-sizing:border-box; outline:none; background:#f8fafc;" />
+              <input type="hidden" id="revFechaProxima" value="" />
+              <button type="button" id="btnAbrirCalendarioRevProxima" style="
+                width:100%; height:38px; border-radius:12px; border:1.5px solid #cbd5e1;
+                padding:0 10px; font-size:13px; font-weight:700; box-sizing:border-box;
+                background:#f8fafc; color:#475569; text-align:left; cursor:pointer;
+                display:flex; align-items:center; justify-content:space-between; gap:6px;
+              ">
+                <span id="txtFechaProximaSeleccionada" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Elegir fecha...</span>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              </button>
             </div>
           </div>
         </div>
@@ -770,16 +779,33 @@ window.abrirModalCrearRevisita = function (territorioId, cuadraId, tituloCuadra,
     };
   });
 
-  // Chips rápidos de próxima visita
+  // Chips rápidos de próxima visita y selector de calendario visual
   const inputProx = modal.querySelector("#revFechaProxima");
+  const txtProx = modal.querySelector("#txtFechaProximaSeleccionada");
+  const btnCalProx = modal.querySelector("#btnAbrirCalendarioRevProxima");
+  const actualizarFechaProximaUI = (iso) => {
+    if (inputProx) inputProx.value = iso || "";
+    if (txtProx) {
+      txtProx.textContent = iso ? `${formatearFechaNatural(iso)} (${iso})` : "Elegir fecha...";
+      txtProx.style.color = iso ? "#2563eb" : "#475569";
+    }
+  };
   modal.querySelectorAll("#revChipsProxima .chip-categoria").forEach(chip => {
     chip.onclick = () => {
       modal.querySelectorAll("#revChipsProxima .chip-categoria").forEach(c => c.classList.remove("seleccionado"));
       chip.classList.add("seleccionado");
       const dias = parseInt(chip.getAttribute("data-dias") || "1", 10);
-      if (inputProx) inputProx.value = sumarDiasISO(dias);
+      actualizarFechaProximaUI(sumarDiasISO(dias));
     };
   });
+  if (btnCalProx) {
+    btnCalProx.onclick = () => {
+      window.abrirCalendarioVisual(inputProx ? inputProx.value : "", (iso) => {
+        modal.querySelectorAll("#revChipsProxima .chip-categoria").forEach(c => c.classList.remove("seleccionado"));
+        actualizarFechaProximaUI(iso);
+      });
+    };
+  }
 
   // Poblar cuadras en modo libre
   if (modoLibre) {
@@ -2007,3 +2033,96 @@ window.addEventListener("load", () => {
     }
   }, 2400);
 });
+
+
+window.abrirCalendarioVisual = function (fechaInicialISO, onSeleccionar) {
+  const prev = document.getElementById("modalCalendarioVisualRev");
+  if (prev) prev.remove();
+
+  const hoyISO = obtenerFechaLocalISO();
+  let refDate = new Date();
+  if (fechaInicialISO && /^\d{4}-\d{2}-\d{2}$/.test(fechaInicialISO)) {
+    const [yy, mm, dd] = fechaInicialISO.split("-").map(Number);
+    refDate = new Date(yy, mm - 1, dd);
+  }
+  let viewYear = refDate.getFullYear();
+  let viewMonth = refDate.getMonth();
+
+  const meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+  const diasSem = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
+
+  const modal = document.createElement("div");
+  modal.id = "modalCalendarioVisualRev";
+  modal.className = "terrosa-modal-overlay";
+  modal.style.zIndex = "1000015";
+  modal.innerHTML = `
+    <div class="terrosa-modal-card" style="max-width:330px; padding:18px 16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <button type="button" id="calPrevMes" class="btn-icon-square" style="width:32px; height:32px;">‹</button>
+        <div id="calTituloMes" style="font-size:15.5px; font-weight:800; color:#0f172a;"></div>
+        <button type="button" id="calNextMes" class="btn-icon-square" style="width:32px; height:32px;">›</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(7,1fr); gap:4px; text-align:center; font-size:11px; font-weight:700; color:#64748b; margin-bottom:6px;">
+        ${diasSem.map(d => `<div>${d}</div>`).join("")}
+      </div>
+      <div id="calGridDias" style="display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-bottom:14px;"></div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" id="calBtnLimpiar" style="flex:1; background:#f1f5f9; border:none; border-radius:10px; padding:9px; font-size:12.5px; font-weight:700; color:#475569; cursor:pointer;">Quitar fecha</button>
+        <button type="button" id="calBtnCerrar" style="flex:1; background:#e2e8f0; border:none; border-radius:10px; padding:9px; font-size:12.5px; font-weight:700; color:#334155; cursor:pointer;">Cancelar</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const renderMes = () => {
+    const titulo = modal.querySelector("#calTituloMes");
+    const grid = modal.querySelector("#calGridDias");
+    if (titulo) titulo.textContent = `${meses[viewMonth]} ${viewYear}`;
+    if (!grid) return;
+    grid.innerHTML = "";
+
+    const primerDia = new Date(viewYear, viewMonth, 1).getDay();
+    const diasEnMes = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+    for (let i = 0; i < primerDia; i++) {
+      grid.appendChild(document.createElement("div"));
+    }
+
+    for (let d = 1; d <= diasEnMes; d++) {
+      const iso = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const esHoy = iso === hoyISO;
+      const esSel = iso === fechaInicialISO;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = String(d);
+      btn.style.cssText = `
+        height:36px; border-radius:10px; border:${esHoy && !esSel ? "1.5px solid #2563eb" : "none"};
+        background:${esSel ? "#2563eb" : (esHoy ? "#eff6ff" : "transparent")};
+        color:${esSel ? "#ffffff" : (esHoy ? "#1d4ed8" : "#0f172a")};
+        font-weight:${esSel || esHoy ? "800" : "600"}; font-size:13.5px; cursor:pointer;
+      `;
+      btn.onclick = () => {
+        modal.remove();
+        if (typeof onSeleccionar === "function") onSeleccionar(iso);
+      };
+      grid.appendChild(btn);
+    }
+  };
+
+  renderMes();
+  modal.querySelector("#calPrevMes").onclick = () => {
+    viewMonth--;
+    if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+    renderMes();
+  };
+  modal.querySelector("#calNextMes").onclick = () => {
+    viewMonth++;
+    if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+    renderMes();
+  };
+  modal.querySelector("#calBtnLimpiar").onclick = () => {
+    modal.remove();
+    if (typeof onSeleccionar === "function") onSeleccionar("");
+  };
+  modal.querySelector("#calBtnCerrar").onclick = () => modal.remove();
+};
