@@ -384,6 +384,7 @@ function mostrarMenu(e, pol, notasPoligonos, territorioId) {
   const botonReportarCapitan = esModoCapitan ? `
     <button onclick="ocultarMenu(true); if (typeof abrirModalRegistroTerritorio === 'function') abrirModalRegistroTerritorio('${tId}', '${pId}');" style="color:#1a73e8; font-weight:700;">Reportar cuadra</button>
     <button onclick="ocultarMenu(true); if (typeof abrirModalTarjetaS12 === 'function') abrirModalTarjetaS12('${tId}');" style="color:#059669; font-weight:700;">Tarjeta S&#8209;12 (PDF)</button>
+    <button onclick="abrirModalCasaMarcadaMenu();" style="color:#dc2626; font-weight:700;">Casa marcada (✕)</button>
   ` : "";
 
   menu.innerHTML = `
@@ -393,7 +394,6 @@ function mostrarMenu(e, pol, notasPoligonos, territorioId) {
     </div>
     ${botonReportarCapitan}
     <button onclick="ocultarMenu(true); if (typeof abrirModalCrearRevisita === 'function') abrirModalCrearRevisita('${tId}', '${pId}', '${escaparHtmlSeguro(tituloCompleto)}', ${cLat}, ${cLng});" style="color:#0284c7; font-weight:700;">Agregar revisita</button>
-    <button onclick="abrirModalCasaMarcadaMenu();" style="color:#dc2626; font-weight:700;">Casa marcada (✕)</button>
     <button onclick="navegarCuadraMenu();">Cómo llegar</button>
     <button onclick="anadirNotaPopup('${pId}', '${tId}');">Añadir nota</button>
     <button onclick="verNotas('${pId}', '${tId}');">Notas de cuadra</button>

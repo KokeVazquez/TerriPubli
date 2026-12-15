@@ -1975,7 +1975,7 @@ window.mostrarDetalleCasaMarcada = function (casaId) {
         ${escaparTexto(casa.detalle || "No visitar")}
       </div>
       <div style="display:flex; gap:8px;">
-        <button id="btnQuitarCasaMarcada" style="
+        ${(typeof window.getModoActual === "function" && window.getModoActual() === "capitan") ? `<button id="btnQuitarCasaMarcada" style="
           flex:1;
           background:#fee2e2;
           border:none;
@@ -1985,7 +1985,7 @@ window.mostrarDetalleCasaMarcada = function (casaId) {
           padding:11px 14px;
           font-size:13.5px;
           cursor:pointer;
-        ">Quitar marca</button>
+        ">Quitar marca</button>` : ""}
         <button id="btnCerrarDetalleCasaMarcada" style="
           flex:1;
           background:#f1f5f9;
@@ -2009,7 +2009,8 @@ window.mostrarDetalleCasaMarcada = function (casaId) {
 
   modalFondo.querySelector("#cerrarDetalleCasaMarcadaX").onclick = cerrar;
   modalFondo.querySelector("#btnCerrarDetalleCasaMarcada").onclick = cerrar;
-  modalFondo.querySelector("#btnQuitarCasaMarcada").onclick = () => {
+  const btnQuitarCm = modalFondo.querySelector("#btnQuitarCasaMarcada");
+  if (btnQuitarCm) btnQuitarCm.onclick = () => {
     const nueva = window.obtenerCasasMarcadas().filter(c => c.id !== casaId);
     guardarCasasMarcadas(nueva);
     if (typeof window.eliminarCasaMarcadaNube === "function") {
