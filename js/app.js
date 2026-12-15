@@ -2309,7 +2309,7 @@ window.abrirModalEditarTextoEnvio = function () {
         <button id="cerrarModalTextoEnvioX" class="btn-icon-square">✕</button>
       </div>
       <p style="font-size:12px; color:#64748b; margin:0 0 10px 0; line-height:1.4;">
-        Usa <b>{saludo}</b> (Buenos días/tardes/noches), <b>{momento}</b> (esta mañana/tarde/noche) y <b>{lista}</b>.
+        Usa <b>{saludo}</b> (Buenos días/tardes/noches), <b>{momento}</b> (esta mañana/esta tarde/el día de mañana) y <b>{lista}</b>.
       </p>
       <textarea id="inputPlantillaWhatsApp" rows="5" style="
         width:100%; padding:11px 12px; border-radius:12px; border:1.5px solid #cbd5e1;

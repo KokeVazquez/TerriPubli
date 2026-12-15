@@ -4939,7 +4939,7 @@ ${lineas.join("\n")}`;
           const formatearTerrBold = (n) => (String(n).toLowerCase() === "negocios" ? "*Territorio Negocios*" : `*Territorio #${n}*`);
           const horaActual = new Date().getHours();
           const saludo = horaActual < 12 ? "Buenos días" : (horaActual < 19 ? "Buenas tardes" : "Buenas noches");
-          const momento = horaActual < 12 ? "esta mañana" : (horaActual < 19 ? "esta tarde" : "esta noche");
+          const momento = horaActual < 12 ? "esta mañana" : (horaActual < 19 ? "esta tarde" : "el día de mañana");
           const incluirLink = chkCompartirLink ? chkCompartirLink.checked : (localStorage.getItem("terrosa_semaforo_compartir_link") === "true");
           const plantillaCustom = localStorage.getItem("terrosa_plantilla_whatsapp");
 
