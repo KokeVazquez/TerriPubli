@@ -941,8 +941,62 @@ body.modo-capitan #btnRegistrarTerritorio:active {
   display: none;
   flex-direction: column;
   gap: 6px;
-  min-width: 220px;
+  min-width: 235px;
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
   z-index: 10002;
+}
+
+.menu-cat {
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+}
+
+.menu-cat-summary {
+  list-style: none;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #334155;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.menu-cat-summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu-cat-arrow {
+  font-size: 12px;
+  transition: transform 0.2s ease;
+  color: #64748b;
+}
+
+.menu-cat[open] .menu-cat-arrow {
+  transform: rotate(180deg);
+}
+
+.menu-cat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 6px 8px 6px;
+}
+
+body.modo-oscuro .menu-cat {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+body.modo-oscuro .menu-cat-summary {
+  color: #e2e8f0;
+}
+
+body.modo-oscuro .menu-cat-arrow {
+  color: #94a3b8;
 }
 
 .menu-panel-section-title {
