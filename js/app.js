@@ -2025,6 +2025,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const btnEditarTextoEnvio = document.getElementById('btnMenuEditarTextoEnvio');
+    const btnGestionarCapitanes = document.getElementById('btnMenuGestionarCapitanes');
+    if (btnGestionarCapitanes) {
+      btnGestionarCapitanes.addEventListener('click', (e) => {
+        cerrarMenu();
+        if (typeof window.abrirModalGestionarCapitanes === 'function') {
+          window.abrirModalGestionarCapitanes();
+        }
+        e.stopPropagation();
+      });
+    }
     if (btnEditarTextoEnvio) {
       btnEditarTextoEnvio.addEventListener('click', (e) => {
         cerrarMenu();

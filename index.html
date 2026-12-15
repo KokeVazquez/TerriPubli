@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
 
   <!-- Estilos del Proyecto Modularizados -->
-  <link rel="stylesheet" href="css/styles.css?v=108" />
+  <link rel="stylesheet" href="css/styles.css?v=109" />
 </head>
 
 <body>
@@ -199,6 +199,7 @@
           <input type="file" id="inputArchivoRestaurarNotas" accept=".json" style="display:none;" />
           <div class="menu-panel-divider"></div>
           <div class="menu-panel-section-title">Ajustes</div>
+          <button id="btnMenuGestionarCapitanes" class="capitan-only" style="display:none;">Agregar / ver capitanes</button>
           <button id="btnMenuEditarTextoEnvio">Editar texto de envío</button>
           <div class="menu-panel-divider"></div>
           <button id="btnMenuCompartirApp">Compartir enlace</button>
@@ -463,15 +464,15 @@
   <!-- 3. Administrador e inicializador de territorios y área grande -->
   <script src="js/territoriosManager.js?v=100"></script>
   <!-- 3.5 Sincronización en la nube (Supabase) -->
-  <script src="js/cloudSync.js?v=108"></script>
+  <script src="js/cloudSync.js?v=109"></script>
   <!-- 4. Gestión de notas globales, modal y edición -->
-  <script src="js/notas.js?v=108"></script>
+  <script src="js/notas.js?v=109"></script>
   <!-- 5. Módulo de Capitanes y Aprobaciones S-13 -->
-  <script src="js/capitanManager.js?v=108"></script>
+  <script src="js/capitanManager.js?v=109"></script>
   <!-- 6. Aplicación principal (interfaz, mapa, geolocalización) -->
-  <script src="js/app.js?v=108"></script>
+  <script src="js/app.js?v=109"></script>
   <!-- 7. Registro de Service Worker (PWA) -->
-  <script src="js/pwa.js?v=108"></script>
+  <script src="js/pwa.js?v=109"></script>
 </body>
 
 </html>

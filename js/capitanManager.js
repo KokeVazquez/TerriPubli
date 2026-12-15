@@ -14,8 +14,9 @@
     "Merari Rosales"
   ];
 
-  // Base de datos oficial de Capitanes disponibles para reportar territorios
-  const LISTA_CAPITANES_OFICIAL = [
+  // Base de datos oficial de Capitanes + capitanes agregados localmente
+  const KEY_CAPITANES_EXTRA = "terrosa_capitanes_extra";
+  const LISTA_CAPITANES_BASE = [
     "Jorge Vázquez",
     "Merari Rosales",
     "Alex García",
@@ -40,6 +41,46 @@
     "Rinat Reséndiz"
   ];
 
+  function obtenerCapitanesExtra() {
+    try {
+      const raw = localStorage.getItem(KEY_CAPITANES_EXTRA);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function obtenerListaCapitanesCompleta() {
+    const extras = obtenerCapitanesExtra();
+    const mapa = new Map();
+    [...LISTA_CAPITANES_BASE, ...extras].forEach(n => {
+      const limpio = String(n || "").trim();
+      if (!limpio) return;
+      const k = normalizarTextoBusqueda(limpio);
+      if (!mapa.has(k)) mapa.set(k, limpio);
+    });
+    return Array.from(mapa.values());
+  }
+
+  window.agregarCapitanLista = function (nombre) {
+    const limpio = String(nombre || "").trim();
+    if (!limpio) return null;
+    const todos = obtenerListaCapitanesCompleta();
+    const existe = todos.find(c => normalizarTextoBusqueda(c) === normalizarTextoBusqueda(limpio));
+    if (existe) return existe;
+    const extras = obtenerCapitanesExtra();
+    extras.push(limpio);
+    try { localStorage.setItem(KEY_CAPITANES_EXTRA, JSON.stringify(extras)); } catch (e) {}
+    return limpio;
+  };
+
+  window.eliminarCapitanExtra = function (nombre) {
+    const k = normalizarTextoBusqueda(nombre);
+    const extras = obtenerCapitanesExtra().filter(c => normalizarTextoBusqueda(c) !== k);
+    try { localStorage.setItem(KEY_CAPITANES_EXTRA, JSON.stringify(extras)); } catch (e) {}
+  };
+
   // --- Utilidades de búsqueda, normalización y validación estricta de capitanes oficiales ---
   function normalizarTextoBusqueda(str) {
     return String(str || "")
@@ -50,15 +91,16 @@
   }
 
   function buscarCapitanesSugeridos(query) {
+    const lista = obtenerListaCapitanesCompleta();
     const qn = normalizarTextoBusqueda(query);
-    if (!qn) return [...LISTA_CAPITANES_OFICIAL];
+    if (!qn) return lista;
 
     const prefixMatches = [];
     const wordPrefixMatches = [];
     const containsMatches = [];
 
-    for (let i = 0; i < LISTA_CAPITANES_OFICIAL.length; i++) {
-      const c = LISTA_CAPITANES_OFICIAL[i];
+    for (let i = 0; i < lista.length; i++) {
+      const c = lista[i];
       const cn = normalizarTextoBusqueda(c);
       const words = cn.split(/\s+/);
       if (cn.startsWith(qn)) {
@@ -73,14 +115,15 @@
   }
 
   function resolverCapitanOficial(texto) {
+    const lista = obtenerListaCapitanesCompleta();
     const q = normalizarTextoBusqueda(texto);
     if (!q) return null;
     // 1. Coincidencia exacta sin importar mayúsculas ni acentos
-    const exact = LISTA_CAPITANES_OFICIAL.find(c => normalizarTextoBusqueda(c) === q);
+    const exact = lista.find(c => normalizarTextoBusqueda(c) === q);
     if (exact) return exact;
 
     // 2. Coincidencia por primer nombre o inicio de palabra único
-    const prefijos = LISTA_CAPITANES_OFICIAL.filter(c => {
+    const prefijos = lista.filter(c => {
       const cn = normalizarTextoBusqueda(c);
       const words = cn.split(/\s+/);
       return words[0] === q || cn.startsWith(q + " ");
@@ -95,14 +138,17 @@
 
     function renderSugerencias(query) {
       const lista = buscarCapitanesSugeridos(query);
-      if (lista.length === 0) {
-        dropdownEl.innerHTML = `
+      const textoEscrito = String(query || "").trim();
+      const yaExisteExacto = textoEscrito && obtenerListaCapitanesCompleta().some(c => normalizarTextoBusqueda(c) === normalizarTextoBusqueda(textoEscrito));
+      let htmlItems = "";
+      if (lista.length === 0 && !textoEscrito) {
+        htmlItems = `
           <div style="padding:10px 14px; font-size:12.5px; color:#94a3b8; text-align:center;">
-            Sin coincidencias en la lista oficial
+            Sin coincidencias
           </div>
         `;
       } else {
-        dropdownEl.innerHTML = lista.map(c => `
+        htmlItems = lista.map(c => `
           <div class="sugerencia-capitan-item" data-nombre="${escaparTextoSeguro(c)}" style="
             padding:10px 14px; cursor:pointer; font-size:13.5px; font-weight:700; color:#1e293b;
             display:flex; align-items:center; justify-content:space-between;
@@ -111,6 +157,33 @@
             <span>${escaparTextoSeguro(c)}</span>
           </div>
         `).join("");
+        if (textoEscrito && !yaExisteExacto) {
+          htmlItems += `
+            <div class="sugerencia-capitan-agregar" data-agregar="${escaparTextoSeguro(textoEscrito)}" style="
+              padding:10px 14px; cursor:pointer; font-size:13px; font-weight:800; color:#2563eb;
+              display:flex; align-items:center; gap:6px; border-top:1px solid #e2e8f0;
+            ">
+              <span>+ Agregar "${escaparTextoSeguro(textoEscrito)}"</span>
+            </div>
+          `;
+        }
+      }
+      dropdownEl.innerHTML = htmlItems;
+      const btnAgg = dropdownEl.querySelector(".sugerencia-capitan-agregar");
+      if (btnAgg) {
+        btnAgg.onmousedown = (ev) => {
+          ev.preventDefault();
+          const agregado = window.agregarCapitanLista(btnAgg.getAttribute("data-agregar"));
+          if (agregado) {
+            inputEl.value = agregado;
+            dropdownEl.style.display = "none";
+            actualizarEstadoVisual();
+            if (typeof window.mostrarToastDiscreto === "function") {
+              window.mostrarToastDiscreto(`Capitán "${agregado}" agregado`);
+            }
+            if (typeof onSelect === "function") onSelect(agregado);
+          }
+        };
       }
       dropdownEl.style.display = "block";
       try {
@@ -2204,7 +2277,7 @@
     if (!rep) return;
 
     const fechaISO = parsearFechaReporte(rep.fecha).fechaISO || obtenerFechaLocalISO();
-    const capitanesEdit = [...LISTA_CAPITANES_OFICIAL];
+    const capitanesEdit = obtenerListaCapitanesCompleta();
     if (rep.capitan && !capitanesEdit.includes(rep.capitan)) {
       capitanesEdit.unshift(rep.capitan);
     }
@@ -6557,3 +6630,78 @@ ${lineas.join("\n")}`;
 
 })();
 
+
+
+window.abrirModalGestionarCapitanes = function () {
+  const prev = document.getElementById("modalGestionarCapitanes");
+  if (prev) prev.remove();
+
+  const modal = document.createElement("div");
+  modal.id = "modalGestionarCapitanes";
+  modal.className = "terrosa-modal-overlay";
+  modal.style.zIndex = "1000009";
+  modal.innerHTML = `
+    <div class="terrosa-modal-card" style="max-width:360px; max-height:82vh; display:flex; flex-direction:column; padding:20px 18px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a;">Capitanes</h3>
+        <button id="btnCerrarGestCapX" class="btn-icon-square">✕</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:12px;">
+        <input type="text" id="inputNuevoCapitanNombre" placeholder="Nombre del capitán..." style="
+          flex:1; height:38px; border-radius:12px; border:1.5px solid #cbd5e1; padding:0 12px; font-size:14px; outline:none; background:#f8fafc;
+        "/>
+        <button id="btnAgregarNuevoCapitan" style="
+          height:38px; padding:0 14px; border:none; border-radius:12px; background:#2563eb; color:#fff; font-weight:800; font-size:13px; cursor:pointer;
+        ">Agregar</button>
+      </div>
+      <div id="listaCapitanesGestion" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:6px;"></div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  modal.querySelector("#btnCerrarGestCapX").onclick = () => modal.remove();
+  const input = modal.querySelector("#inputNuevoCapitanNombre");
+  const cont = modal.querySelector("#listaCapitanesGestion");
+
+  const render = () => {
+    const rawExtras = localStorage.getItem("terrosa_capitanes_extra");
+    const extras = rawExtras ? JSON.parse(rawExtras) : [];
+    const extrasSet = new Set(extras.map(x => String(x).toLowerCase().trim()));
+    cont.innerHTML = "";
+    const todos = [...extras.slice().reverse()];
+    if (todos.length === 0) {
+      cont.innerHTML = `<div style="font-size:12.5px; color:#64748b; text-align:center; padding:16px 8px;">Aún no has agregado capitanes extra. También puedes agregarlos directo al escribir su nombre en Reportar Territorios.</div>`;
+      return;
+    }
+    todos.forEach(nom => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid #e2e8f0; border-radius:10px; font-size:13.5px; font-weight:700;";
+      row.innerHTML = `<span>${String(nom).replace(/</g, "&lt;")}</span>`;
+      if (extrasSet.has(String(nom).toLowerCase().trim())) {
+        const del = document.createElement("button");
+        del.textContent = "Quitar";
+        del.style.cssText = "background:#fee2e2; color:#dc2626; border:none; border-radius:8px; padding:4px 9px; font-size:11.5px; font-weight:700; cursor:pointer;";
+        del.onclick = () => {
+          window.eliminarCapitanExtra(nom);
+          render();
+        };
+        row.appendChild(del);
+      }
+      cont.appendChild(row);
+    });
+  };
+  render();
+
+  const agregar = () => {
+    const val = (input.value || "").trim();
+    if (!val) return;
+    window.agregarCapitanLista(val);
+    input.value = "";
+    render();
+    if (typeof window.mostrarToastDiscreto === "function") {
+      window.mostrarToastDiscreto(`Capitán "${val}" agregado`);
+    }
+  };
+  modal.querySelector("#btnAgregarNuevoCapitan").onclick = agregar;
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") agregar(); });
+};
