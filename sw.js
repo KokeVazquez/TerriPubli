@@ -2,7 +2,7 @@
 // === SERVICE WORKER (PWA) ===
 // ==============================================================================================================================
 
-const CACHE_NAME = 'territorios-cache-v110';
+const CACHE_NAME = 'territorios-cache-v111';
 const OFFLINE_TILES_CACHE = 'terrosa-offline-tiles-v1';
 const ASSETS_TO_CACHE = [
   './',
