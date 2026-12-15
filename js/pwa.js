@@ -3,7 +3,7 @@
 // ==============================================================================================================================
 
 (function () {
-  const APP_VERSION_ACTUAL = "v112";
+  const APP_VERSION_ACTUAL = "v113";
   const extraerNumVersion = (v) => {
     const m = String(v || "").match(/(\d+)/);
     return m ? parseInt(m[1], 10) : 0;
