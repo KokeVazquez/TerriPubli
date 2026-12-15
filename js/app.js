@@ -2295,7 +2295,7 @@ window.abrirModalEditarTextoEnvio = function () {
   const prev = document.getElementById("modalEditarTextoEnvio");
   if (prev) prev.remove();
 
-  const PLANTILLA_DEFAULT = "📍{saludo}, los territorios para el día de hoy son:\n\n{lista}";
+  const PLANTILLA_DEFAULT = "📍{saludo}, los territorios para {momento} son:\n\n{lista}";
   const actual = localStorage.getItem("terrosa_plantilla_whatsapp") || PLANTILLA_DEFAULT;
 
   const modal = document.createElement("div");
@@ -2309,7 +2309,7 @@ window.abrirModalEditarTextoEnvio = function () {
         <button id="cerrarModalTextoEnvioX" class="btn-icon-square">✕</button>
       </div>
       <p style="font-size:12px; color:#64748b; margin:0 0 10px 0; line-height:1.4;">
-        Usa <b>{saludo}</b> (cambia solo a Buenos días / tardes / noches) y <b>{lista}</b> (los territorios seleccionados).
+        Usa <b>{saludo}</b> (Buenos días/tardes/noches), <b>{momento}</b> (esta mañana/tarde/noche) y <b>{lista}</b>.
       </p>
       <textarea id="inputPlantillaWhatsApp" rows="5" style="
         width:100%; padding:11px 12px; border-radius:12px; border:1.5px solid #cbd5e1;

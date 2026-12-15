@@ -4939,13 +4939,18 @@ ${lineas.join("\n")}`;
           const formatearTerrBold = (n) => (String(n).toLowerCase() === "negocios" ? "*Territorio Negocios*" : `*Territorio #${n}*`);
           const horaActual = new Date().getHours();
           const saludo = horaActual < 12 ? "Buenos días" : (horaActual < 19 ? "Buenas tardes" : "Buenas noches");
+          const momento = horaActual < 12 ? "esta mañana" : (horaActual < 19 ? "esta tarde" : "esta noche");
           const incluirLink = chkCompartirLink ? chkCompartirLink.checked : (localStorage.getItem("terrosa_semaforo_compartir_link") === "true");
-          const PLANTILLA_DEFAULT = "📍{saludo}, los territorios para el día de hoy son:\n\n{lista}";
-          const plantilla = localStorage.getItem("terrosa_plantilla_whatsapp") || PLANTILLA_DEFAULT;
+          const plantillaCustom = localStorage.getItem("terrosa_plantilla_whatsapp");
 
-          const armarMensaje = (listaTexto, urlApp) => {
+          const armarMensaje = (listaTexto, urlApp, cantidad) => {
+            const plantillaDef = cantidad === 1
+              ? `📍{saludo}, el territorio para {momento} es:\n\n{lista}`
+              : `📍{saludo}, los territorios para {momento} son:\n\n{lista}`;
+            const plantilla = plantillaCustom || plantillaDef;
             let msg = plantilla
               .replace(/\{saludo\}/gi, saludo)
+              .replace(/\{momento\}/gi, momento)
               .replace(/\{lista\}/gi, listaTexto);
             if (/\{link\}/i.test(msg)) {
               msg = msg.replace(/\{link\}/gi, incluirLink ? urlApp : "").replace(/\n{3,}/g, "\n\n").trim();
@@ -4985,7 +4990,7 @@ ${lineas.join("\n")}`;
             } else {
               urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${numsOrd.join(",")}`;
             }
-            const texto = armarMensaje(lineas.join("\n\n"), urlApp);
+            const texto = armarMensaje(lineas.join("\n\n"), urlApp, numsOrd.length);
             window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
             return;
           }
@@ -5004,7 +5009,7 @@ ${lineas.join("\n")}`;
 
           const urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${arr.join(",")}`;
           const listaTexto = arr.map(n => `* ${formatearTerrBold(n)}`).join("\n\n");
-          const texto = armarMensaje(listaTexto, urlApp);
+          const texto = armarMensaje(listaTexto, urlApp, arr.length);
           window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
         };
       }
