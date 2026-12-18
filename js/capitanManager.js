@@ -4877,6 +4877,9 @@ ${lineas.join("\n")}`;
             panel.style.display = filtroSemaforoActivo ? "flex" : "none";
             if (filtroSemaforoActivo) {
               actualizarPanelSemaforoHoy();
+            } else {
+              territoriosSeleccionadosHoy.clear();
+              cuadrasSeleccionadasHoy.clear();
             }
           }
           window.ejecutarFiltroFecha();
@@ -4905,6 +4908,8 @@ ${lineas.join("\n")}`;
         btnCerrarSem.onclick = () => {
           filtroSemaforoActivo = false;
           window.filtroSemaforoActivo = false;
+          territoriosSeleccionadosHoy.clear();
+          cuadrasSeleccionadasHoy.clear();
           if (btnSemaforo) btnSemaforo.classList.remove("semaforo-activo");
           const panel = document.getElementById("panelSemaforoHoy");
           if (panel) panel.style.display = "none";
