@@ -4437,11 +4437,6 @@ ${lineas.join("\n")}`;
     const panel = document.getElementById("panelSemaforoHoy");
     if (!panel) return;
 
-    const datos = calcularAntiguedadTerritorios();
-    const tagR = document.getElementById("tagConteoRojo");
-    const tagA = document.getElementById("tagConteoAmarillo");
-    const tagV = document.getElementById("tagConteoVerde");
-
     const tituloSpan = panel.querySelector(".semaforo-titulo span:not(.semaforo-dot-status)");
     if (tituloSpan) {
       const anio = (typeof anioFiltroActivo !== "undefined" && anioFiltroActivo) ? anioFiltroActivo : "2026";
@@ -4453,57 +4448,48 @@ ${lineas.join("\n")}`;
       btn.classList.toggle("active", btn.dataset.modo === modoSemaforo);
     });
 
-    if (tagR) tagR.textContent = `Rojo: ${datos.conteos.rojo} (>4m)`;
-    if (tagA) tagA.textContent = `Amarillo: ${datos.conteos.amarillo} (2-4m)`;
-    if (tagV) tagV.textContent = `Verde: ${datos.conteos.verde} (<2m)`;
-
     const contChips = document.getElementById("contenedorChipsHoy");
     if (contChips) {
       contChips.innerHTML = "";
 
-      if (modoSemaforo === "cuadras") {
-        if (cuadrasSeleccionadasHoy.size === 0) {
-          contChips.innerHTML = '<span class="chip-vacio">Toca cuadras para agregar</span>';
-        } else {
-          const sorted = Array.from(cuadrasSeleccionadasHoy).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-          sorted.forEach(key => {
-            const [num, cLbl] = key.split("|");
-            const chip = document.createElement("span");
-            chip.className = "chip-terr-hoy";
-            chip.innerHTML = `T-${num} C${cLbl} <button type="button" data-key="${escaparTextoSeguro(key)}">✕</button>`;
-            chip.querySelector("button").onclick = (e) => {
-              e.stopPropagation();
-              cuadrasSeleccionadasHoy.delete(key);
-              actualizarPanelSemaforoHoy();
-              window.ejecutarFiltroFecha();
-            };
-            contChips.appendChild(chip);
-          });
-        }
-      } else {
-        if (territoriosSeleccionadosHoy.size === 0) {
-          contChips.innerHTML = '<span class="chip-vacio">Toca territorios para agregar</span>';
-        } else {
-          const sorted = Array.from(territoriosSeleccionadosHoy).sort((a, b) => {
-            const na = parseInt(a, 10);
-            const nb = parseInt(b, 10);
-            if (isNaN(na) || isNaN(nb)) return a.localeCompare(b);
-            return na - nb;
-          });
+      const hayTerrs = territoriosSeleccionadosHoy.size > 0;
+      const hayCuadras = cuadrasSeleccionadasHoy.size > 0;
 
-          sorted.forEach(num => {
-            const chip = document.createElement("span");
-            chip.className = "chip-terr-hoy";
-            chip.innerHTML = `T-${num} <button type="button" data-num="${num}">✕</button>`;
-            chip.querySelector("button").onclick = (e) => {
-              e.stopPropagation();
-              territoriosSeleccionadosHoy.delete(num);
-              actualizarPanelSemaforoHoy();
-              window.ejecutarFiltroFecha();
-            };
-            contChips.appendChild(chip);
-          });
-        }
+      if (!hayTerrs && !hayCuadras) {
+        contChips.innerHTML = '<span class="chip-vacio">Toca territorios o cuadras para agregar</span>';
+      } else {
+        const sortedTerrs = Array.from(territoriosSeleccionadosHoy).sort((a, b) => {
+          const na = parseInt(a, 10), nb = parseInt(b, 10);
+          return (isNaN(na) || isNaN(nb)) ? a.localeCompare(b) : na - nb;
+        });
+        sortedTerrs.forEach(num => {
+          const chip = document.createElement("span");
+          chip.className = "chip-terr-hoy";
+          chip.innerHTML = `T-${num} <button type="button" data-num="${num}">✕</button>`;
+          chip.querySelector("button").onclick = (e) => {
+            e.stopPropagation();
+            territoriosSeleccionadosHoy.delete(num);
+            actualizarPanelSemaforoHoy();
+            window.ejecutarFiltroFecha();
+          };
+          contChips.appendChild(chip);
+        });
+
+        const sortedCuadras = Array.from(cuadrasSeleccionadasHoy).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        sortedCuadras.forEach(key => {
+          const [num, cLbl] = key.split("|");
+          if (territoriosSeleccionadosHoy.has(num)) return;
+          const chip = document.createElement("span");
+          chip.className = "chip-terr-hoy";
+          chip.innerHTML = `T-${num} C${cLbl} <button type="button" data-key="${escaparTextoSeguro(key)}">✕</button>`;
+          chip.querySelector("button").onclick = (e) => {
+            e.stopPropagation();
+            cuadrasSeleccionadasHoy.delete(key);
+            actualizarPanelSemaforoHoy();
+            window.ejecutarFiltroFecha();
+          };
+          contChips.appendChild(chip);
+        });
       }
     }
   }
@@ -4637,7 +4623,7 @@ ${lineas.join("\n")}`;
             }
             const infoC = datosAnt.porCuadra[`${tId}|${pol._id}`] || { categoria: "rojo" };
             const cLbl = pol._label ? String(pol._label).trim() : formatearEtiquetaCuadraCorta(pol._id);
-            const estaSelCuadra = cuadrasSeleccionadasHoy.has(`${numT}|${cLbl}|${pol._id}`);
+            const estaSelCuadra = territoriosSeleccionadosHoy.has(numT) || cuadrasSeleccionadasHoy.has(`${numT}|${cLbl}|${pol._id}`);
 
             let colorBorde = "#ef4444";
             let colorFondo = "#fee2e2";
@@ -4663,7 +4649,8 @@ ${lineas.join("\n")}`;
             });
           } else {
             const infoT = datosAnt.porTerritorio[tId] || { categoria: "rojo" };
-            const estaSeleccionadoHoy = territoriosSeleccionadosHoy.has(numT);
+            const cLblT = pol._label ? String(pol._label).trim() : formatearEtiquetaCuadraCorta(pol._id);
+            const estaSeleccionadoHoy = territoriosSeleccionadosHoy.has(numT) || cuadrasSeleccionadasHoy.has(`${numT}|${cLblT}|${pol._id}`);
 
             let colorBorde = "#ef4444";
             let colorFondo = "#fee2e2";
@@ -4960,56 +4947,47 @@ ${lineas.join("\n")}`;
             return msg;
           };
 
-          if (modoSemaforo === "cuadras") {
-            if (cuadrasSeleccionadasHoy.size === 0) {
-              mostrarToastDiscreto("Toca cuadras en el mapa para seleccionarlas");
-              return;
-            }
-            const porTerr = new Map();
-            Array.from(cuadrasSeleccionadasHoy).forEach(key => {
-              const [num, cLbl] = key.split("|");
-              if (!porTerr.has(num)) porTerr.set(num, []);
-              porTerr.get(num).push(cLbl);
-            });
-            const numsOrd = Array.from(porTerr.keys()).sort((a, b) => {
-              const na = parseInt(a, 10), nb = parseInt(b, 10);
-              return (isNaN(na) || isNaN(nb)) ? a.localeCompare(b) : na - nb;
-            });
-
-            const lineas = numsOrd.map(n => {
-              const cs = porTerr.get(n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-              const txtC = cs.length === 1 ? `Cuadra ${cs[0]}` : `Cuadras ${cs.join(", ")}`;
-              return `* ${formatearTerrBold(n)} (${txtC})`;
-            });
-            let urlApp = "";
-            if (numsOrd.length === 1) {
-              const n = numsOrd[0];
-              const cs = porTerr.get(n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-              const param = cs.length === 1 ? `?t=${encodeURIComponent(n)}&c=${encodeURIComponent(cs[0])}` : `?terr=${encodeURIComponent(n)}`;
-              urlApp = `https://kokevazquez.github.io/TerriPubli/${param}`;
-            } else {
-              urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${numsOrd.join(",")}`;
-            }
-            const texto = armarMensaje(lineas.join("\n\n"), urlApp, numsOrd.length);
-            window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
-            return;
-          }
-
-          const arr = Array.from(territoriosSeleccionadosHoy).sort((a, b) => {
-            const na = parseInt(a, 10);
-            const nb = parseInt(b, 10);
-            if (isNaN(na) || isNaN(nb)) return a.localeCompare(b);
-            return na - nb;
+          const porTerrCuadras = new Map();
+          Array.from(cuadrasSeleccionadasHoy).forEach(key => {
+            const [num, cLbl] = key.split("|");
+            if (territoriosSeleccionadosHoy.has(num)) return;
+            if (!porTerrCuadras.has(num)) porTerrCuadras.set(num, []);
+            porTerrCuadras.get(num).push(cLbl);
           });
 
-          if (arr.length === 0) {
-            mostrarToastDiscreto("Toca territorios en el mapa para seleccionarlos");
+          const todosNums = Array.from(new Set([
+            ...Array.from(territoriosSeleccionadosHoy),
+            ...Array.from(porTerrCuadras.keys())
+          ])).sort((a, b) => {
+            const na = parseInt(a, 10), nb = parseInt(b, 10);
+            return (isNaN(na) || isNaN(nb)) ? a.localeCompare(b) : na - nb;
+          });
+
+          if (todosNums.length === 0) {
+            mostrarToastDiscreto("Toca territorios o cuadras en el mapa para seleccionarlos");
             return;
           }
 
-          const urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${arr.join(",")}`;
-          const listaTexto = arr.map(n => `* ${formatearTerrBold(n)}`).join("\n\n");
-          const texto = armarMensaje(listaTexto, urlApp, arr.length);
+          const lineas = todosNums.map(n => {
+            if (territoriosSeleccionadosHoy.has(n)) {
+              return `* ${formatearTerrBold(n)}`;
+            }
+            const cs = (porTerrCuadras.get(n) || []).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+            const txtC = cs.length === 1 ? `Cuadra ${cs[0]}` : `Cuadras ${cs.join(", ")}`;
+            return `* ${formatearTerrBold(n)} (${txtC})`;
+          });
+
+          let urlApp = "";
+          if (todosNums.length === 1 && !territoriosSeleccionadosHoy.has(todosNums[0])) {
+            const n = todosNums[0];
+            const cs = (porTerrCuadras.get(n) || []).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+            const param = cs.length === 1 ? `?t=${encodeURIComponent(n)}&c=${encodeURIComponent(cs[0])}` : `?terr=${encodeURIComponent(n)}`;
+            urlApp = `https://kokevazquez.github.io/TerriPubli/${param}`;
+          } else {
+            urlApp = `https://kokevazquez.github.io/TerriPubli/?terr=${todosNums.join(",")}`;
+          }
+
+          const texto = armarMensaje(lineas.join("\n\n"), urlApp, todosNums.length);
           window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
         };
       }
